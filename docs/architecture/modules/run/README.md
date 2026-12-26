@@ -10,7 +10,8 @@ graph LR
   R --> C[["chrome: search, open_page, find_page"]]
   CLI --> C2[["chrome: prepare, status, register, relay, move_data_dir"]]
   CLI --> HS[["harness-skill: install, status, uninstall"]]
-  CLI --> KT[["kitetab mcp / ab"]]
+  CLI --> MS["mcp_stdio"] --> KT[["kitetab mcp / ab"]]
+  CLI --> KT
   CLI --> S[["system"]]
 ```
 

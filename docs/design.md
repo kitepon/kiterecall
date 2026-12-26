@@ -71,11 +71,13 @@ Every failure the CLI reports is `{status: error, code, message}` with exit 1, i
 
 `KITETAB_SCOPE` overrides the scope (`kiterecall`). Agents that share the scope see each other's tabs; give each its own `KITETAB_SCOPE` when that collides.
 
-`run` is removed: it prints an error naming `open` and `keep`. `--browser-env` and `TEXT_MODEL_*` are removed. `BrowserUseError` becomes `PageError`; `HistoryError`, `TypeSafeError`, `PhonebookError`, `ProjectHomeError`, `HarnessError`, `BrowserSetupError` stay.
+There is no `run` command: typing it prints an error naming `open` and `keep`. There is no `--browser-env` option and no `TEXT_MODEL_*` setting. Error codes are `PageError`, `HistoryError`, `TypeSafeError`, `PhonebookError`, `ProjectHomeError`, `HarnessError`, `BrowserSetupError`, `UsageError`, `RemovedCommand`, and for other input, encoding or system failures the Python error name.
 
 Registration for MCP agents (no paths, no token): `{"command": "kiterecall", "args": ["mcp"]}`. It is separate from a `kitetab mcp` entry for the everyday Chrome. The managed skill text tells agents: `open`, operate with the `kiterecall` MCP server (or `kiterecall ab`), then `keep` with the final URL, then close the tab with the same tool.
 
 ## 4. KiteTab ports used
+
+KiteRecall needs `kitetab` 0.1.1 or newer.
 
 | Port | Contract KiteRecall relies on |
 |---|---|
@@ -83,7 +85,7 @@ Registration for MCP agents (no paths, no token): `{"command": "kiterecall", "ar
 | `/devtools/browser/ab-<scope>` (Bearer) | the wire scope of `ab --scope` and `mcp --scope`; `open` / `keep` connect to the same one; tabs survive disconnect |
 | `/devtools/browser/_probe/close` (Bearer) | 101 then close 1000, without touching Chrome: the liveness and ownership probe (403: not our relay) |
 | `/devtools/browser/_probe/shutdown` (Bearer) | the relay exits 0, without connecting to Chrome |
-| `kitetab mcp\|ab --scope NAME` with `KITETAB_STATE_FILE`; `ab --b64` | operation tools; `--b64` keeps arguments intact through the Windows `.cmd` shim. `mcp` reads F again for every connection and `ab` relaunches agent-browser when the token changed, so a running registration survives a relay restart or a new port |
+| `kitetab mcp\|ab --scope NAME` with `KITETAB_STATE_FILE`; `ab --b64` | operation tools; `--b64` keeps arguments intact through the Windows `.cmd` shim. `mcp` reads F again for every connection and `ab` passes the URL as `--cdp`, so agent-browser relaunches when the token or the URL changed and a running registration survives a relay restart or a new port |
 
 A scope matches `^(?!-)[A-Za-z0-9_-]{1,48}$`, so it never becomes an ephemeral `mcp-*` scope whose tabs close on disconnect.
 
@@ -131,14 +133,14 @@ The relay is detached from the caller like Chrome is. linux: `systemd-run --user
 
 ## 6. Modules
 
-| Module | Source | Change |
+| Module | Source | Role |
 |---|---|---|
-| run | `cli`, `runner`, `typesafe`, `phonebook`, `settings` | `run()` -> `open()` / `keep()` |
-| chrome | `browser`, `relay` (new: probe, start, stop), `tab` (new: CDP over the relay with `websockets`), `migrate` (new: one-time data move), `install`, `native_host`, `history_bridge`, `extension/`, `bin/` | relay start/stop; `BU_*`/`BH_*` removed |
-| harness-skill | `harnesses/` | new skill text; `uninstall()` |
-| system | `paths`, `platforms/` | `launch_chrome` becomes `launch_detached`; `browser_runtime_dir` removed; `find_program`, `command_line` |
+| run | `cli`, `mcp_stdio`, `runner`, `typesafe`, `phonebook`, `settings` | commands, `open` / `keep`, the `mcp` stdio relay, the judge, phonebook, settings |
+| chrome | `browser`, `relay`, `tab`, `migrate`, `install`, `native_host`, `history_bridge`, `extension/`, `bin/` | dedicated Chrome, KiteTab relay start / probe / stop, tabs over CDP (`websockets`), history, registration, one-time data move |
+| harness-skill | `harnesses/` | the managed skill: install, status, uninstall |
+| system | `paths`, `platforms/` | data directory, OS differences, local IPC, `launch_detached`, `find_program`, `command_line` |
 
-Dependencies removed: `jev-ultrafast`, `browser-harness`. External prerequisite added: Node.js 22+ and `npm install -g kitetab` (which pins `agent-browser` and `chrome-devtools-mcp`).
+External prerequisites: Node.js 22+ and `npm install -g kitetab` (which pins `agent-browser` and `chrome-devtools-mcp`).
 
 ## 7. Rename, one-time move, uninstall
 
@@ -172,7 +174,7 @@ The extension's worker is `history.js` (was `background.js`): a reused profile k
 
 Old skill: `harness install` removes a `jev-bookmarks` `SKILL.md` only when it carries our old marker.
 
-`uninstall` keeps `data_dir/chrome-profile` and every phonebook. It removes: the relay process and `data_dir/relay/`, the native host manifest (new and `ai.jevbookmarks.history`), on Windows the HKCU key (the old one only when it points into our directories), `settings.json`, and managed `SKILL.md` files. MCP registrations and the npm packages are the user's to remove.
+`uninstall` keeps `data_dir/chrome-profile` and every phonebook. It removes: the relay process and `data_dir/relay/`, the native host manifest (new and `ai.jevbookmarks.history`), on Windows the HKCU key (the old one only when it points into our directories), on macOS and Linux the empty history socket directory `/tmp/kiterecall-<uid>-<hash>` (one still in use stays), `settings.json`, and managed `SKILL.md` files. MCP registrations and the npm packages are the user's to remove.
 
 ## 8. Security
 
@@ -196,6 +198,6 @@ Old skill: `harness install` removes a `jev-bookmarks` `SKILL.md` only when it c
 
 ## 9. Verification
 
-Unit: state tables 5 and 7 with a fake relay and fake OS adapter; a `kitetab`, `cmd.exe` or `powershell.exe` planted in the current directory is never chosen. Live (Linux, then macOS and Windows): `install` including the move on a copy of a real data directory, `open` -> operate with both tools -> `keep`, `uninstall`.
+Unit: state tables 5 and 7 with fakes for the relay module and the OS adapter; `open_page` / `find_page` and the relay probe / stop run their real code against a small fake relay WebSocket server; `uninstall` runs through the CLI in a temporary data directory; a `kitetab`, `cmd.exe` or `powershell.exe` planted in the current directory is never chosen. Live (Linux, then macOS and Windows): `install` including the move on a copy of a real data directory, `open` -> operate with both tools -> `keep`, `uninstall`.
 
 Verified live on Linux: with the relay killed under a running `kiterecall mcp`, the next `ab` call starts a relay with a new token, `ab` relaunches agent-browser on a blank page, and the MCP server's next tool call succeeds (with new page ids; the earlier tabs are no longer visible to the scope).
