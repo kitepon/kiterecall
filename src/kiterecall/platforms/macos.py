@@ -51,7 +51,7 @@ def chrome_executable() -> Path:
     for candidate in candidates:
         if candidate.is_file():
             return candidate
-    raise RuntimeError("Google Chromeがありません。公式インストーラーで導入してください")
+    raise RuntimeError("Google Chrome was not found. Install it with the official installer")
 
 
 def launch_detached(command: list[str], window: bool) -> None:

@@ -5,9 +5,10 @@ from pathlib import Path
 from ..platforms import find_program
 
 NAME = "grok"
-NOTES = """## Grok Buildでの実行
+NOTES = """## Running in Grok Build
 
-- 専用Chromeの起動を含めて1分かかることがある。コマンドのタイムアウトを3分にして、終了まで待つ。
+- This can take a minute, including starting the dedicated Chrome. 
+  Set the command timeout to 3 minutes and wait until it finishes.
 """
 
 

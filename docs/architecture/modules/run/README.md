@@ -16,6 +16,6 @@ graph LR
 
 ## Contract
 
-- `cli.main` prints JSON; a caught failure is `{status: error, code, message}` with exit 1. `mcp` / `ab` pass stdio and the exit code through.
+- `cli.main` prints JSON; a caught failure is `{status: error, code, message}` with exit 1. `ab` prepares and passes stdio through; `mcp` relays stdio lines and prepares before a `tools/call` when the dedicated Chrome or relay is down; both return the tool's exit code.
 - `open` goes phonebook, history, open a background tab. `keep` reads the tab showing the URL and saves it only when judged useful (p >= 0.75). Neither operates pages.
 - The phonebook is per Git project; updates are serialized by a native file lock and replaced atomically.

@@ -18,7 +18,7 @@ def _phonebook_candidates(goal: str) -> list[dict]:
 def _goal(goal: str) -> str:
     goal = goal.strip()
     if not goal:
-        raise tab.PageError("目的を入力してください")
+        raise tab.PageError("Enter a goal")
     return goal
 
 

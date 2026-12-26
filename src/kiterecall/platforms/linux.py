@@ -48,7 +48,7 @@ def chrome_executable() -> Path:
     for command in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"):
         if executable := find_program(command):
             return Path(executable)
-    raise RuntimeError("ChromeまたはChromiumがありません。OSの公式パッケージ管理で導入してください")
+    raise RuntimeError("Chrome or Chromium was not found. Install it with your OS package manager")
 
 
 def _session_environment() -> dict[str, str]:
@@ -88,7 +88,7 @@ def launch_detached(command: list[str], window: bool) -> None:
                   for name in ("PATH", "KITERECALL_HOME", "XDG_DATA_HOME") if name in environment]
         command = [systemd_run, "--user", "--collect", "--quiet", *passed, "--", *command]
     elif window and not any(os.environ.get(name) for name in displays):
-        raise RuntimeError("画面のセッションが見つかりません。デスクトップにログインした状態で実行してください")
+        raise RuntimeError("No desktop session found. Run this while logged in to the desktop")
     subprocess.Popen(
         command,
         env=environment,

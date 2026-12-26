@@ -63,7 +63,7 @@ def running() -> bool:
 def kitetab() -> str:
     executable = platforms.find_program("kitetab")
     if not executable:
-        raise BrowserSetupError("kitetab がありません。Node.js 22以上で npm install -g kitetab を実行してください")
+        raise BrowserSetupError("kitetab was not found. With Node.js 22+, run: npm install -g kitetab")
     return executable
 
 
@@ -104,12 +104,12 @@ def ensure(profile) -> None:
         try:
             platforms.current().launch_detached([*command, "--port", str(port)], window=False)
         except (OSError, RuntimeError) as exc:
-            raise BrowserSetupError(f"KiteTab中継を起動できませんでした: {exc}") from exc
+            raise BrowserSetupError(f"Cannot start the KiteTab relay: {exc}") from exc
         deadline = time.monotonic() + START_SECONDS
         while not running():
             if time.monotonic() > deadline:
                 by_hand = " ".join(command)
-                raise BrowserSetupError(f"KiteTab中継が応答しません。{by_hand} を直接実行して確認してください")
+                raise BrowserSetupError(f"The KiteTab relay does not answer. Run this by hand to see why: {by_hand}")
             time.sleep(0.2)
 
 

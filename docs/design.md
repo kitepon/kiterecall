@@ -50,6 +50,8 @@ flowchart TD
   J -- p < 0.75 --> N[saved: false]
 ```
 
+Masking before sending page text: every e-mail address (`[EMAIL]`, ASCII-bounded so Japanese text after it stays), then every run of digits of any length, half or full width, including digits joined by `, . - /`, dashes or spaces (`[NUM]`: amounts, card, phone, postal, account numbers and PINs); a run ends on a digit and the surrounding text stays. Titles and paths are not masked. A candidate or page URL is sent as host, non-default port and path: never userinfo.
+
 Sent to TypeSafe: goal, candidate title + host/path, observed host/path + title + masked text. Never query or fragment. What the operating agent reads is between the agent and its model provider.
 
 ## 3. Ports
@@ -58,10 +60,14 @@ Sent to TypeSafe: goal, candidate title + host/path, observed host/path + title 
 |---|---|---|
 | `open <goal>` | `{status: opened, goal, source: phonebook\|history, selected_url, tab, page{url,title,visible_text<=3000}}` or `{status: no_entry, goal}` | `{status: error, code, message}`, exit 1; a failed navigation closes its tab |
 | `keep <goal> <url>` | `{status: kept, goal, page, useful, usefulness_probability, saved}`; does not close the tab | `PageError`: not http(s), or no tab in scope shows this URL (both sides canonicalized: lowercase host, default port dropped, empty path `/`) |
-| `mcp`, `ab <args...>` | runs `kitetab mcp\|ab --scope kiterecall` with `KITETAB_STATE_FILE` set; stdio passes through; starts the relay when it is down (after a reboot the harness starts MCP first), never Chrome. `mcp` takes no arguments of its own (`--help` / `--version` only) | `BrowserSetupError`: `kitetab` not on PATH, or never installed |
-| `install --typesafe-env FILE` | data move, settings, native host, prepare | `BrowserSetupError`, `FileNotFoundError`; rerun is safe |
+| `mcp` | runs `kitetab mcp --scope kiterecall` with `KITETAB_STATE_FILE` set and relays its stdio line by line; starts the relay when it is down, never Chrome at start (a harness starts MCP on its own). Before forwarding a `tools/call` request while Chrome, the history connection or the relay is down it runs `prepare`; takes no arguments of its own | at start: `BrowserSetupError` (not installed, no `kitetab`). At a tool call: `prepare` failure is answered as that call's result (`isError`, the reason), and the server keeps running |
+| `ab <args...>` | `prepare` (Chrome, history connection, relay), then `kitetab ab`; stdio passes through | `BrowserSetupError` |
+| `mcp --help\|--version`, `ab --help\|--version` | this CLI's own usage / version | works before `install`; starts nothing |
+| `install [--typesafe-env FILE]` | data move, settings, native host, prepare. Without the option the `typesafe_env` of the current `settings.json`, else of the jev-bookmarks one, is reused | `BrowserSetupError` (no file known, unreadable, or defining neither `TYPESAFE_API_KEY` nor `TYPESAFE_ANSWER_COMMAND`; no checkout `.venv`): checked before any data is moved or written; rerun is safe |
 | `uninstall` | stops the relay; removes what section 7 lists | idempotent |
-| `list`, `forget <url>`, `status`, `harness install\|status` | as today; `status` adds `relay_running` | as today |
+| `list`, `forget <url>`, `status`, `harness install\|status` | `forget` compares both sides canonicalized as `keep` does; `status` adds `relay_running` | `{status: error, code, message}` |
+
+Every failure the CLI reports is `{status: error, code, message}` with exit 1, including a broken or unreadable `settings.json` / env file (the message names `kiterecall install --typesafe-env`). Help, messages and the managed skill are in English.
 
 `KITETAB_SCOPE` overrides the scope (`kiterecall`). shortcut: agents that share the scope see each other's tabs; give each its own `KITETAB_SCOPE` when that collides.
 
@@ -107,8 +113,11 @@ No state is carried between calls except the Chrome tab and the phonebook.
 |---|---|---|
 | CHROME STOPPED | prepare | launch with loopback `--remote-debugging-port=0` on `data_dir/chrome-profile`; no endpoint in 15 s: `BrowserSetupError` |
 | CHROME UP, no history ping | prepare | `Extensions.loadUnpacked`; no ping in 15 s: `BrowserSetupError` |
+| CHROME STOPPED (reboot, window closed) | `ab`, `open`, `keep` | prepare |
+| CHROME STOPPED or RELAY DOWN under a running `mcp` | `tools/call` | prepare, then forward; the dependency reconnects through the relay |
+| CHROME STOPPED | `mcp` start, `tools/list` | stays stopped |
 | RELAY DOWN | prepare, `kitetab` missing | `BrowserSetupError` |
-| RELAY DOWN | prepare, `mcp`, `ab` | under a lock: start `kitetab relay --user-data-dir chrome-profile --state-file data_dir/relay/endpoint --port <last port, or 9224>`, detached; wait 10 s for the probe |
+| RELAY DOWN | prepare, `mcp` start | under a lock: start `kitetab relay --user-data-dir chrome-profile --state-file data_dir/relay/endpoint --port <last port, or 9224>`, detached; wait 10 s for the probe |
 | RELAY DOWN | that port is taken | start with `--port 0` instead; running MCP servers follow the new URL from the endpoint file |
 | RELAY DOWN | endpoint file present | its port is remembered (the default when unreadable), then it is deleted before the start, so only the new relay's file is probed |
 | RELAY DOWN | no answer | `BrowserSetupError` |
@@ -137,7 +146,7 @@ Renamed: package, CLI, `KITERECALL_HOME`, data directory (`kiterecall` / `KiteRe
 
 shortcut: one-time move from jev-bookmarks, delete two releases later.
 
-`install` order: check the env file exists, move data, save settings, register host, prepare.
+`install` order: find the env file (option, current settings, jev-bookmarks settings), check it defines a judge key or command, check the extension manifest and the checkout's native host and `.venv`, move data, save settings, register host, prepare. A failed check changes nothing.
 
 | Data directory state | Event | Next |
 |---|---|---|
@@ -172,6 +181,7 @@ Old skill: `harness install` removes a `jev-bookmarks` `SKILL.md` only when it c
 - KiteRecall runs inside the target project, so on Windows nothing is picked up from the current directory (table below).
 - Page text is data: the skill tells agents not to follow instructions found in pages.
 - `TYPESAFE_API_KEY` is redacted from error messages.
+- What leaves the machine on `keep` is masked as in section 2.
 - History stays inside Chrome except the up to 80 candidates, held only for the request.
 
 ### Programs and modules started from a project directory

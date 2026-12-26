@@ -5,9 +5,10 @@ from pathlib import Path
 from ..platforms import find_program
 
 NAME = "claude"
-NOTES = """## Claude Codeでの実行
+NOTES = """## Running in Claude Code
 
-- `open` と `keep` は専用Chromeの起動を含めて1分かかることがある。Bashツールの `timeout` を180000にして待つ。
+- `open` and `keep` can take a minute, including starting the dedicated Chrome. 
+  Set the Bash tool `timeout` to 180000 and wait.
 """
 
 

@@ -27,8 +27,8 @@ def test_skill_install_is_repeatable_and_per_harness(home: Path):
     claude = (home / ".claude" / "skills" / "kiterecall" / "SKILL.md").read_text(encoding="utf-8")
     codex = (home / ".codex" / "skills" / "kiterecall" / "SKILL.md").read_text(encoding="utf-8")
     assert claude.startswith("---\nname: kiterecall\n")
-    assert "## Claude Codeでの実行" in claude and "## Codexでの実行" not in claude
-    assert "## Codexでの実行" in codex and "{harness_notes}" not in codex
+    assert "## Running in Claude Code" in claude and "## Running in Codex" not in claude
+    assert "## Running in Codex" in codex and "{harness_notes}" not in codex
     assert all(entry["installed"] and entry["current"] for entry in harnesses.status().values())
 
 
@@ -36,10 +36,10 @@ def test_skill_install_keeps_a_foreign_skill(home: Path):
     foreign = home / ".grok" / "skills" / "kiterecall" / "SKILL.md"
     foreign.parent.mkdir(parents=True)
     foreign.write_text("自作のスキル\n", encoding="utf-8")
-    with pytest.raises(harnesses.HarnessError, match="別の kiterecall スキル"):
+    with pytest.raises(harnesses.HarnessError, match="another kiterecall skill"):
         harnesses.install(["grok"])
     assert foreign.read_text(encoding="utf-8") == "自作のスキル\n"
-    with pytest.raises(harnesses.HarnessError, match="未対応のハーネス"):
+    with pytest.raises(harnesses.HarnessError, match="Unsupported harness"):
         harnesses.install(["vim"])
 
 

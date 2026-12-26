@@ -17,7 +17,7 @@ class Bridge:
     def send(self, payload: dict) -> None:
         encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         if len(encoded) > 1_000_000:
-            raise ValueError("Native Messagingの送信上限を超えました")
+            raise ValueError("Native Messaging send limit exceeded")
         with self.output_lock:
             sys.stdout.buffer.write(len(encoded).to_bytes(4, sys.byteorder))
             sys.stdout.buffer.write(encoded)
@@ -32,7 +32,7 @@ class Bridge:
         try:
             self.send({"id": request_id, "type": "search", "goal": goal})
             if not event.wait(40):
-                return {"error": "Chrome拡張が履歴検索に応答しませんでした"}
+                return {"error": "The Chrome extension did not answer the history search"}
             return result[0]
         finally:
             with self.pending_lock:
@@ -56,7 +56,7 @@ def answer(bridge: Bridge, raw: bytes) -> bytes:
         elif request.get("type") == "search" and isinstance(request.get("goal"), str):
             response = bridge.forward(request["goal"])
         else:
-            raise ValueError("不正な履歴検索要求です")
+            raise ValueError("Invalid history search request")
     except (json.JSONDecodeError, ValueError, OSError) as exc:
         response = {"error": str(exc)}
     return json.dumps(response, ensure_ascii=False).encode("utf-8")
@@ -79,7 +79,7 @@ def _read_native_messages(bridge: Bridge) -> None:
             break
         length = int.from_bytes(header, sys.byteorder)
         if length > 64 * 1024 * 1024:
-            raise RuntimeError("Native Messagingの受信上限を超えました")
+            raise RuntimeError("Native Messaging receive limit exceeded")
         raw = _read_exact(length)
         if raw is None:
             break

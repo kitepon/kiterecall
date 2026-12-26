@@ -57,19 +57,19 @@ def install(names: list[str] | None = None) -> list[dict]:
     if names:
         unknown = [name for name in names if name not in ALL]
         if unknown:
-            raise HarnessError(f"未対応のハーネスです: {', '.join(unknown)}（{', '.join(ALL)} から選ぶ）")
+            raise HarnessError(f"Unsupported harness: {', '.join(unknown)} (choose from {', '.join(ALL)})")
         targets = [ALL[name] for name in names]
     else:
         targets = [harness for harness in ALL.values() if harness.detect()]
         if not targets:
-            raise HarnessError("Claude Code・Codex・Cursor・Grok Buildのどれも見つかりません")
+            raise HarnessError("None of Claude Code, Codex, Cursor or Grok Build was found")
     results = []
     for harness in targets:
         path = _skill_file(harness)
         text = skill_text(harness)
         current = path.read_text(encoding="utf-8") if path.is_file() else None
         if current is not None and MARKER not in current:
-            raise HarnessError(f"{path} は別の kiterecall スキルです。変更しませんでした")
+            raise HarnessError(f"{path} is another kiterecall skill and was not changed")
         if current != text:
             path.parent.mkdir(parents=True, exist_ok=True)
             write_atomic(path, text.encode("utf-8"))

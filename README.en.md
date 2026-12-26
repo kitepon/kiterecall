@@ -10,6 +10,22 @@ kiterecall ab snapshot          # or use the "kiterecall mcp" server (chrome-dev
 kiterecall keep 'Show the Example Domain page' 'https://example.com/'
 ```
 
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `open '<goal>'` | picks an entry page and opens it in a background tab; `no_entry` (no tab) when nothing matches |
+| `keep '<goal>' '<url>'` | reads the tab showing that URL and saves it if useful; the tab stays open |
+| `mcp` | MCP server (`chrome-devtools-mcp`) for the opened tabs; Chrome starts at the first tool call |
+| `ab <args...>` | runs an `agent-browser` command, starting the dedicated Chrome if needed |
+| `install [--typesafe-env <file>]` | sets up the machine; without the option the env file of the current or jev-bookmarks settings is reused |
+| `uninstall` | removes the relay, registrations, settings and skills |
+| `harness install [harness...]` | adds the skill to `claude`, `codex`, `cursor`, `grok` (default: all detected) |
+| `harness status` | shows the skill state of each harness |
+| `status` | dedicated Chrome, history connection and relay state |
+| `list` | shows the project address book |
+| `forget <url>` | removes a URL from the address book |
+
 ## Install
 
 You need Python 3.12, `uv`, Git, Google Chrome, Node.js 22+ and a [TypeSafe](https://docs.typesafe.ai/) API key.
@@ -32,6 +48,6 @@ MCP registration: `{"command": "kiterecall", "args": ["mcp"]}`. Agents sharing a
 
 ## Data
 
-The address book (`<git-root>/kiterecall/bookmarks.json`, ignored by Git) stores goal, full URL, title and time. TypeSafe receives the goal, up to 80 candidate titles with host/path, and on `keep` the host/path, title and up to 1800 characters of page text with e-mail addresses and numbers masked. Queries and fragments are not sent. `kiterecall uninstall` stops the relay and removes registrations, settings and skills; it keeps the dedicated profile and address books.
+The address book (`<git-root>/kiterecall/bookmarks.json`, ignored by Git) stores goal, full URL, title and time. TypeSafe receives the goal, up to 80 candidate titles with host/path, and on `keep` the host/path, the title, and up to 1800 characters of page text. In that page text, e-mail addresses and every run of digits are masked; titles and paths are sent as they are. Queries and fragments are not sent. `kiterecall uninstall` stops the relay and removes registrations, settings and skills; it keeps the dedicated profile and address books.
 
 [CONTRIBUTING](CONTRIBUTING.md) · [SECURITY](SECURITY.md) · [MIT License](LICENSE)
