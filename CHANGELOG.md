@@ -2,10 +2,10 @@
 
 ## 0.4.0 — KiteRecall へ改名し、ページの操作を呼び出したAIに任せる
 
-- 名前を Jev Bookmarks から KiteRecall に変えた。コマンドは `kiterecall`。
+- 名前を Jev Bookmarks から KiteRecall に変えた。コマンドは `kiterecall` にした。
 - `run` を廃止し、`open`（選んで開く）と `keep`（判定して記録）に分けた。ページの操作は呼び出したAIが、`kiterecall mcp`（chrome-devtools-mcp）か `kiterecall ab`（agent-browser）で行う。
 - `jev-ultrafast` と `browser-harness` への依存を外し、[KiteTab](https://github.com/kitepon/kitetab) の中継を使う。Node.js 22以上が要る。
-- `install` が以前の専用プロファイルを引き継ぐ。プロジェクトの `jev-bookmark/` は `kiterecall/` へ移る。`--browser-env` は廃止。
+- `install` が以前の専用プロファイルを引き継ぐ。プロジェクトの `jev-bookmark/` は `kiterecall/` へ移る。`--browser-env` は廃止した。
 - `uninstall` を足した。
 - `--version` を足した。`mcp` は `--help` と `--version` のほかに引数を受け付けない。どちらも何も起動せずに答える。
 - 送る表示文の伏せ字を直した。日本語に隣接する番号、区切りのある番号、短い番号も伏せる。URLの利用者情報は送らない。
@@ -54,7 +54,7 @@
 
 - 依存するjev-ultrafastのフォークを `fd1a70b` に上げた。ラベルの無い選択欄の名前に全選択肢の文字列が入り、選択肢ごとの操作ラベルもそれを含むので、TypeSafeへの要求が選択肢数の2乗で大きくなっていた。67項目の地域選択欄があるページでは約360KBになり、`max_tokens_exceeded`（HTTP 400）で拒否されて `BrowserUseError` になっていた。
 
-## 0.3.2 — 専用ChromeをWindowsとLinuxへ適合
+## 0.3.2 — 専用ChromeをWindowsとLinuxへ適合させる
 
 - Linux: SSHやハーネスの実行環境に画面の変数（`WAYLAND_DISPLAY`・`DISPLAY`）が無いと専用Chromeが起動できなかった。ログイン中の画面セッションを持つユーザーのsystemdから（`systemd-run --user`）起動する。画面セッションが無い時は、15秒待たずに理由を示して止まる。
 - Windows: Grok Buildはコマンドの終了時に子孫プロセスをまとめて止めるため、`run` が終わると専用Chromeも終了していた。SSHもジョブごと止める。ChromeをWMI（`Win32_Process.Create`）から起動し、呼び出し元の子孫にもジョブにも入れない。WMIが使えない時は直接起動する。
@@ -76,7 +76,7 @@
 
 ## 0.2.2 — jev-ultrafastをフォークから使う
 
-- 上流 browser-use/jev-ultrafast に私たちの修正が入るまで、フォーク quolu/jev-ultrafast の確認済みの版（`e24e14f`）をコミットで固定して使う。フォークには、同梱ファイルをUTF-8で読む修正（Windowsのcp932で落ちる問題）と、初回のBLOCKED判定後に画面の変化を確かめる修正が入っている。
+- 上流 browser-use/jev-ultrafast に私たちの修正が入るまで、フォークの確認済みの版（`e24e14f`）をコミットで固定して使う。フォークには、同梱ファイルをUTF-8で読む修正（Windowsのcp932で落ちる問題）と、初回のBLOCKED判定後に画面の変化を確かめる修正が入っている。
 - WindowsでCLIをUTF-8モードで起動し直す理由を、上流の都合から「ハーネスへ返すJSONと読み書きするファイルをUTF-8にそろえる」に改めた。動きは変わらない。
 
 ## 0.2.1 — 入口選びの修正
@@ -100,7 +100,7 @@
 - 操作後のページを再観測し、Jevが役立つと判定したURLだけを記録する。
 - 電話帳をGitプロジェクトごとの `jev-bookmark/bookmarks.json` に保存する。`list` と `forget` を提供する。
 - Chrome履歴の全件コピーを作らず、要求中に候補を最大80件へ絞る。
-- macOSで実履歴、MFクラウド会計の2画面、電話帳の再利用、プロジェクト間の分離を確認した。
+- macOSで実履歴、業務Webサービスの2画面、電話帳の再利用、プロジェクト間の分離を確認した。
 - 開発用 `pytest` を9.0.3へ更新し、[一時ディレクトリ処理の脆弱性](https://github.com/advisories/GHSA-6w46-j5rx-g56g)に対応した。
 - MITライセンスで公開した。
 

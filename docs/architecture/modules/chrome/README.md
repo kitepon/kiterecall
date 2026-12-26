@@ -2,14 +2,14 @@
 
 ```mermaid
 graph LR
-  BR[browser] --> CH[[dedicated Chrome]]
-  BR --> RY[relay] --> KT[[kitetab relay]] --> CH
-  TAB[tab] --> KT
-  CH --> EXT[extension]
-  EXT -- Native Messaging --> NH[native_host, bin]
-  HB[history_bridge] -- socket or pipe --> NH
-  IN[install] --> M[(host manifest)]
-  MG[migrate] --> DD[(old data dir)]
+  BR["browser"] --> CH[["dedicated Chrome"]]
+  BR --> RY["relay"] --> KT[["kitetab relay"]] --> CH
+  TAB["tab"] --> KT
+  CH --> EXT["extension"]
+  EXT -->|"Native Messaging"| NH["native_host, bin"]
+  HB["history_bridge"] -->|"socket or pipe"| NH
+  IN["install"] --> M[("host manifest")]
+  MG["migrate"] --> DD[("old data dir")]
 ```
 
 ## Contract
@@ -21,4 +21,4 @@ graph LR
 - `search(goal)` returns at most 80 history candidates or raises `HistoryError`.
 - The native host serves only the dedicated extension origin. The profile is never deleted.
 
-State tables: `docs/design.md` 5 and 7.
+State tables: [docs/design.md](../../../design.md) 5 and 7.
