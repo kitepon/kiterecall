@@ -68,6 +68,7 @@ def test_windows_processes_are_created_outside_the_caller(monkeypatch):
 
     monkeypatch.setenv("SystemRoot", r"C:\Windows")
     monkeypatch.setenv("TYPESAFE_API_KEY", "secret")
+    monkeypatch.setenv("typesafe_answer_command", "helper")
     monkeypatch.setenv("NoDefaultCurrentDirectoryInExePath", "1")
     monkeypatch.setattr(windows.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
     monkeypatch.setattr(windows.subprocess, "run", run)
@@ -81,7 +82,10 @@ def test_windows_processes_are_created_outside_the_caller(monkeypatch):
     for command, env in calls:
         assert command[0] == r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
         assert "EnvironmentVariables=$e" in command[-1] and "CurrentDirectory" in command[-1]
-        assert env["NoDefaultCurrentDirectoryInExePath"] == "1" and "TYPESAFE_API_KEY" not in env
+        # Windows の os.environ はキーを大文字にするので、名前の大小を区別せずに確かめる。
+        names = {name.upper(): value for name, value in env.items()}
+        assert names["NODEFAULTCURRENTDIRECTORYINEXEPATH"] == "1"
+        assert not any(name.startswith("TYPESAFE_") for name in names)
     assert ["ShowWindow" in command[-1] for command, _ in calls] == [False, True]
 
 
