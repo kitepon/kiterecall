@@ -53,6 +53,8 @@ def data(tmp_path: Path, monkeypatch) -> Path:
 
 def run(monkeypatch, capsys, *argv: str) -> tuple[int, str]:
     monkeypatch.setattr(sys, "argv", ["kiterecall", *argv])
+    # Windows の prepare_process は UTF-8 で CLI を起動し直すので、capsys と monkeypatch が届かなくなる。
+    monkeypatch.setattr(platforms.current(), "prepare_process", lambda: None)
     with pytest.raises(SystemExit) as exit_info:
         cli.main()
         raise SystemExit(0)
