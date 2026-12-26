@@ -110,5 +110,5 @@ def test_old_phonebook_folder_is_moved_on_first_access(tmp_path: Path, monkeypat
 
 def test_phonebook_requires_project_home(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    with pytest.raises(ProjectHomeError, match="Git管理のプロジェクト"):
+    with pytest.raises(ProjectHomeError, match="inside a Git project"):
         phonebook.read()

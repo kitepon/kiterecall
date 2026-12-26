@@ -140,7 +140,7 @@ def test_data_dir_stays_while_the_old_chrome_runs(legacy):
     (old / "chrome-profile").mkdir(parents=True)
     lock = old / "chrome-profile" / "SingletonLock"
     lock.symlink_to(f"host-{os.getpid()}")
-    with pytest.raises(browser.BrowserSetupError, match="閉じてから"):
+    with pytest.raises(browser.BrowserSetupError, match="Close the old dedicated Chrome"):
         migrate.move_data_dir()
     assert old.is_dir() and not new.exists()
     lock.unlink()

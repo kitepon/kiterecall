@@ -10,6 +10,8 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
+from . import BrowserSetupError
+
 
 def socket_path(data_dir: Path) -> Path:
     identity = hashlib.sha256(str(data_dir.resolve()).encode()).hexdigest()[:12]
@@ -22,8 +24,11 @@ def manifest_dir(data_dir: Path) -> Path:
 
 def host_executable(root: Path) -> Path:
     host = root / "bin" / "native-host"
-    if not os.access(host, os.X_OK):
-        raise RuntimeError("Native Messaging hostの実行ファイルがありません")
+    if not os.access(host, os.X_OK) or not (root / ".venv" / "bin" / "python").is_file():
+        raise BrowserSetupError(
+            f"{root} has no .venv or no bin/native-host. Run `uv sync --locked` in the KiteRecall checkout "
+            "and install it with `uv tool install --editable .`"
+        )
     return host
 
 
@@ -54,7 +59,7 @@ def unregister_host(name: str, only_inside: list[Path] | None = None) -> None:
 def _prepare_socket(path: Path) -> str:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if path.parent.stat().st_uid != os.getuid() or stat.S_IMODE(path.parent.stat().st_mode) != 0o700:
-        raise RuntimeError("履歴接続ディレクトリの所有者か権限が不正です")
+        raise RuntimeError("The history connection directory has a wrong owner or mode")
     os.chmod(path.parent, 0o700)
     if path.exists():
         probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -63,7 +68,7 @@ def _prepare_socket(path: Path) -> str:
         except OSError:
             path.unlink()
         else:
-            raise RuntimeError("Chrome履歴のホストが既に稼働しています")
+            raise RuntimeError("The Chrome history host is already running")
         finally:
             probe.close()
     return str(path)

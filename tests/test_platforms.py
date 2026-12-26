@@ -52,7 +52,7 @@ def test_linux_launch_uses_the_session_of_the_logged_in_user(monkeypatch):
     monkeypatch.setattr(linux, "_user_manager_environment", lambda systemctl, environment: set())
     linux.launch_detached(["kitetab", "relay"], window=False)
     assert launched == [[*systemd, "kitetab", "relay"]]
-    with pytest.raises(RuntimeError, match="画面のセッション"):
+    with pytest.raises(RuntimeError, match="desktop session"):
         linux.launch_detached(["/usr/bin/google-chrome"], window=True)
 
 

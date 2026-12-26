@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 from filelock import FileLock, Timeout
 
 from .paths import write_atomic
+from .tab import PageError, canonical
 
 
 class PhonebookError(RuntimeError):
@@ -23,7 +24,7 @@ def project_home() -> Path:
     for directory in (current, *current.parents):
         if (directory / ".git").exists():
             return directory
-    raise ProjectHomeError("Git管理のプロジェクト内から実行してください")
+    raise ProjectHomeError("Run this inside a Git project")
 
 
 def phonebook_path() -> Path:
@@ -42,7 +43,7 @@ def _move_legacy(old: Path, new: Path) -> None:
     except OSError as exc:
         # 別のプロセスが先に移し終えた時だけ成功とみなす。空の新しい電話帳は作らない。
         if not (new.is_dir() and not old.exists()):
-            raise PhonebookError(f"以前の電話帳 {old} を {new} へ移せません: {exc}") from exc
+            raise PhonebookError(f"Cannot move the old phonebook {old} to {new}: {exc}") from exc
 
 
 @contextmanager
@@ -54,9 +55,9 @@ def _locked(path: Path):
         with FileLock(path.with_name(f".{path.name}.lock"), timeout=10, mode=0o600, fallback_to_soft=False):
             yield
     except Timeout as exc:
-        raise PhonebookError("電話帳の更新が混み合い、10秒以内にロックを取得できませんでした") from exc
+        raise PhonebookError("The phonebook is busy: no lock within 10 seconds") from exc
     except OSError as exc:
-        raise PhonebookError(f"電話帳を更新できません: {exc}") from exc
+        raise PhonebookError(f"Cannot update the phonebook: {exc}") from exc
 
 
 def _valid_url(url: str) -> bool:
@@ -71,7 +72,7 @@ def read(path: Path | None = None) -> list[dict]:
             return []
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise PhonebookError(f"電話帳を読めません: {exc}") from exc
+        raise PhonebookError(f"Cannot read the phonebook: {exc}") from exc
     if not isinstance(data, list) or any(
         not isinstance(item, dict)
         or not isinstance(item.get("goal"), str)
@@ -79,7 +80,7 @@ def read(path: Path | None = None) -> list[dict]:
         or not _valid_url(item["url"])
         for item in data
     ):
-        raise PhonebookError("電話帳の形式が不正です")
+        raise PhonebookError("The phonebook format is invalid")
     return data
 
 
@@ -93,12 +94,12 @@ def _write(path: Path, entries: list[dict]) -> None:
                 ignore.write_text("*\n!.gitignore\n", encoding="utf-8")
         write_atomic(path, (json.dumps(entries, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     except OSError as exc:
-        raise PhonebookError(f"電話帳を書けません: {exc}") from exc
+        raise PhonebookError(f"Cannot write the phonebook: {exc}") from exc
 
 
 def remember(goal: str, url: str, title: str, path: Path | None = None) -> dict:
     if not _valid_url(url):
-        raise PhonebookError("http(s) のページURLだけ記録できます")
+        raise PhonebookError("Only http(s) page URLs can be saved")
     path = path or phonebook_path()
     entry = {
         "goal": goal,
@@ -114,11 +115,19 @@ def remember(goal: str, url: str, title: str, path: Path | None = None) -> dict:
     return entry
 
 
+def _comparable(url: str) -> str:
+    """``keep`` が保存する形にそろえる。URLでない指定はそのまま比べる。"""
+    try:
+        return canonical(url)
+    except PageError:
+        return url
+
+
 def forget(url: str, path: Path | None = None) -> int:
     path = path or phonebook_path()
     with _locked(path):
         entries = read(path)
-        kept = [item for item in entries if item["url"] != url]
+        kept = [item for item in entries if _comparable(item["url"]) != _comparable(url)]
         if len(kept) == len(entries):
             return 0
         _write(path, kept)

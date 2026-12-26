@@ -26,6 +26,7 @@
   "source": [
     "src/kiterecall/__init__.py",
     "src/kiterecall/cli.py",
+    "src/kiterecall/mcp_stdio.py",
     "src/kiterecall/runner.py",
     "src/kiterecall/typesafe.py",
     "src/kiterecall/phonebook.py",
@@ -34,6 +35,7 @@
     "tests/test_cli.py",
     "tests/test_phonebook.py",
     "tests/test_typesafe.py",
-    "tests/test_settings.py"
+    "tests/test_settings.py",
+    "tests/test_stage1.py"
   ]
 }

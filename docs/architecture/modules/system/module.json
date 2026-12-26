@@ -4,7 +4,8 @@
   "scope": "Data directory, OS differences and local IPC.",
   "provides": [
     "OS adapter, data dir, atomic write",
-    "find_program, command_line"
+    "find_program, command_line",
+    "BrowserSetupError"
   ],
   "uses": [],
   "source": [

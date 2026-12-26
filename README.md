@@ -41,13 +41,17 @@ flowchart LR
 
 | コマンド | 内容 |
 | --- | --- |
-| `open '<目的>'` | 入口を選んで開く。合うページが無ければ `no_entry`（タブは開かない） |
+| `open '<目的>'` | 入口を選んで背面のタブで開く。合うページが無ければ `no_entry`（タブは開かない） |
 | `keep '<目的>' '<URL>'` | そのURLを表示しているタブを読み、役立てば記録する。タブは閉じない |
-| `mcp` | `chrome-devtools-mcp` をMCPサーバーとして起動する |
-| `ab <引数>` | `agent-browser` のコマンドを実行する |
-| `list` / `forget <URL>` | 電話帳を見る・消す |
+| `mcp` | 開いたタブ向けのMCPサーバー（`chrome-devtools-mcp`）。専用Chromeは最初の道具の呼び出しで起動する |
+| `ab <引数...>` | `agent-browser` のコマンドを実行する。必要なら専用Chromeを起動する |
+| `install [--typesafe-env <ファイル>]` | この端末を設定する。省略すると、今か jev-bookmarks の設定が指す環境ファイルを使う |
+| `uninstall` | 中継・登録・設定・スキルを消す。専用プロファイルと電話帳は残る |
+| `harness install [harness...]` | `claude`・`codex`・`cursor`・`grok` にスキルを入れる（省略時は検出できた全部） |
+| `harness status` | 各ハーネスのスキルの状態 |
 | `status` | 専用Chrome・履歴接続・中継の状態 |
-| `uninstall` | 中継と登録を消す。専用プロファイルと電話帳は残る |
+| `list` | 電話帳を見る |
+| `forget <URL>` | 電話帳からURLを消す |
 
 ## 導入
 
@@ -77,12 +81,12 @@ MCPを使うエージェントには、次の登録を足します。普段のCh
 
 ### jev-bookmarks からの移行
 
-以前の専用Chromeを閉じてから `kiterecall install --typesafe-env ...` を実行すると、専用プロファイル（ログインと履歴）を引き継ぎます。プロジェクトの `jev-bookmark/` は、最初に使った時に `kiterecall/` へ移します。古いCLIは `uv tool uninstall jev-bookmarks` で消してください。`run` コマンドと `--browser-env` はなくなりました。
+以前の専用Chromeを閉じてから `kiterecall install` を実行すると、専用プロファイル（ログインと履歴）を引き継ぎます。プロジェクトの `jev-bookmark/` は、最初に使った時に `kiterecall/` へ移します。古いCLIは `uv tool uninstall jev-bookmarks` で消してください。`run` コマンドと `--browser-env` はなくなりました。
 
 ## 保存と外部送信
 
 - 電話帳は `<プロジェクトルート>/kiterecall/bookmarks.json` です。生成する `.gitignore` が中身をGitの対象から外します。目的文、URL（クエリを含む）、タイトル、時刻が残ります。
-- TypeSafeへ送るのは、目的文、最大80件の候補のタイトルとホスト名・パス、`keep` の時のホスト名・パス・タイトル・表示文の先頭（メールアドレスと数値を伏せた最大1800文字）です。URLのクエリとフラグメントは送りません。
+- TypeSafeへ送るのは、目的文、最大80件の候補のタイトルとホスト名・パス、`keep` の時のホスト名・パス・タイトル・表示文の先頭（最大1800文字）です。表示文ではメールアドレスとすべての数字の並びを伏せます。タイトルとパスはそのまま送ります。URLのクエリとフラグメントは送りません。
 - ページを操作するAIが読む内容は、そのAIとモデル提供者の間の扱いになります。
 
 ## 開発

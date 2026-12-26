@@ -23,6 +23,10 @@ import sys
 from types import ModuleType
 
 
+class BrowserSetupError(RuntimeError):
+    """利用者の設定や導入が要る失敗。"""
+
+
 def current() -> ModuleType:
     if sys.platform == "darwin":
         from . import macos
@@ -36,7 +40,7 @@ def current() -> ModuleType:
         from . import linux
 
         return linux
-    raise RuntimeError(f"未対応のOSです: {sys.platform}")
+    raise BrowserSetupError(f"Unsupported operating system: {sys.platform}")
 
 
 def find_program(name: str) -> str | None:

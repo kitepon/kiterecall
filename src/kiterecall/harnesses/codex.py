@@ -6,11 +6,12 @@ from pathlib import Path
 from ..platforms import find_program
 
 NAME = "codex"
-NOTES = """## Codexでの実行
+NOTES = """## Running in Codex
 
-- `open` と `keep` はTypeSafeのAPIへ通信し、作業ツリーの外にある履歴接続（ソケットや名前付きパイプ）とChromeを使う。
-  既定のサンドボックスでは失敗するので、サンドボックスの外での実行（昇格した権限）を求めて実行する。
-- 専用Chromeの起動を含めて1分かかることがある。コマンドのタイムアウトを3分（180000ミリ秒）にする。
+- `open` and `keep` call the TypeSafe API and use Chrome and a history
+  connection (socket or named pipe) outside the work tree. They
+  fail in the default sandbox, so ask to run them outside it (escalated permissions).
+- They can take a minute, including starting the dedicated Chrome. Set the command timeout to 3 minutes (180000 ms).
 """
 
 

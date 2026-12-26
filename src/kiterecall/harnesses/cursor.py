@@ -5,10 +5,10 @@ from pathlib import Path
 from ..platforms import find_program
 
 NAME = "cursor"
-NOTES = """## Cursorでの実行
+NOTES = """## Running in Cursor
 
-- `open` と `keep` はネットワークとChromeを使う。サンドボックス内のターミナルでは、外での実行を求める。
-- 専用Chromeの起動を含めて1分かかることがある。途中で打ち切らず、終了まで待つ。
+- `open` and `keep` use the network and Chrome. In a sandboxed terminal, ask to run them outside the sandbox.
+- They can take a minute, including starting the dedicated Chrome. Do not cut them off; wait until they finish.
 """
 
 

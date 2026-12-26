@@ -11,6 +11,7 @@ from . import (
     browser,
     harnesses,
     history_bridge,
+    mcp_stdio,
     migrate,
     phonebook,
     platforms,
@@ -25,6 +26,7 @@ from .install import (
     extension_directory,
     extension_id,
     install_native_host,
+    project_root,
     remove_legacy_native_host,
     uninstall_native_host,
 )
@@ -37,7 +39,7 @@ ERRORS = (
     tab.PageError,
     BrowserSetupError,
     harnesses.HarnessError,
-    FileNotFoundError,
+    OSError,
 )
 
 
@@ -45,65 +47,103 @@ def _print(payload: dict | list) -> None:
     print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
+USAGE = {
+    "mcp": "usage: kiterecall mcp [--help] [--version]\n\n"
+    "MCP server (chrome-devtools-mcp) on stdio for the tabs KiteRecall opened. It takes no arguments.\n"
+    "The dedicated Chrome starts at the first tool call.",
+    "ab": "usage: kiterecall ab <agent-browser command> [args...]\n\n"
+    "Runs an agent-browser command against the KiteRecall tabs, starting the dedicated Chrome if needed.\n"
+    "Example: kiterecall ab snapshot",
+}
+
+
+def _local_answer(command: str, args: list[str]) -> str | None:
+    """何も起動せずに答える ``--help`` と ``--version``。"""
+    if "--help" in args or "-h" in args:
+        return USAGE[command]
+    if args[:1] and args[0] in ("--version", "-v", "-V"):
+        return f"kiterecall {__version__}"
+    return None
+
+
 def _operate(command: str, args: list[str]) -> int:
-    """``kitetab mcp|ab`` を専用Chromeのスコープで動かす。Chromeは起動しない。"""
+    """``kitetab mcp|ab`` を専用Chromeのスコープで動かす。"""
     settings.require_installed()
-    relay.ensure(browser.profile_directory())
+    profile = browser.profile_directory()
+    scope = tab.scope()
     if command == "ab":
+        browser.prepare()
         # Windowsの .cmd はURLの & などを壊すので、引数はまとめて渡す。
         args = ["--b64", base64.urlsafe_b64encode(json.dumps(args).encode()).decode().rstrip("=")]
-    return subprocess.run(
-        platforms.current().command_line([relay.kitetab(), command, "--scope", tab.scope(), *args]),
-        env={**os.environ, "KITETAB_STATE_FILE": str(relay.state_file())},
-    ).returncode
+    else:
+        # ハーネスの起動時にはChromeを開かない。道具を使う時にそろえる。
+        relay.ensure(profile)
+    line = platforms.current().command_line([relay.kitetab(), command, "--scope", scope, *args])
+    env = {**os.environ, "KITETAB_STATE_FILE": str(relay.state_file())}
+    if command == "mcp":
+        return mcp_stdio.serve(line, env, browser.ready, browser.prepare)
+    return subprocess.run(line, env=env).returncode
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="kiterecall")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
-    open_command = commands.add_parser("open", help="目的に合う入口ページを背面のタブで開く")
+    open_command = commands.add_parser("open", help="open the entry page for a goal in a background tab")
     open_command.add_argument("goal")
-    keep_command = commands.add_parser("keep", help="操作後のページが役立てば電話帳に記録する")
+    keep_command = commands.add_parser("keep", help="save the page you ended on if it is useful")
     keep_command.add_argument("goal")
     keep_command.add_argument("url")
-    commands.add_parser("mcp", help="開いたタブを操作するMCPサーバー（chrome-devtools-mcp）")
-    commands.add_parser("ab", help="開いたタブを agent-browser で操作する")
-    install_command = commands.add_parser("install", help="この端末の専用Chrome連携を設定する")
-    install_command.add_argument("--typesafe-env", type=Path, required=True)
-    commands.add_parser("uninstall", help="中継と登録を消す（専用プロファイルと電話帳は残る）")
-    harness_command = commands.add_parser("harness", help="ハーネスへkiterecallの呼び方を入れる")
+    commands.add_parser("mcp", help="MCP server (chrome-devtools-mcp) for the opened tabs")
+    commands.add_parser("ab", help="operate the opened tabs with agent-browser")
+    install_command = commands.add_parser("install", help="set up the dedicated Chrome on this machine")
+    install_command.add_argument(
+        "--typesafe-env", type=Path, help="env file with TYPESAFE_API_KEY or TYPESAFE_ANSWER_COMMAND"
+    )
+    commands.add_parser("uninstall", help="remove the relay and registrations (keeps the profile and phonebooks)")
+    harness_command = commands.add_parser("harness", help="add the kiterecall skill to AI harnesses")
     harness_actions = harness_command.add_subparsers(dest="action", required=True)
-    harness_install = harness_actions.add_parser("install", help="スキルを入れる（省略時は検出できた全ハーネス）")
+    harness_install = harness_actions.add_parser("install", help="install the skill (default: every detected harness)")
     harness_install.add_argument("names", nargs="*", metavar="harness", help=" / ".join(harnesses.ALL))
-    harness_actions.add_parser("status", help="各ハーネスのスキルの状態を見る")
-    commands.add_parser("status", help="専用Chromeと中継の状態を見る")
-    commands.add_parser("list", help="電話帳を見る")
-    forget_command = commands.add_parser("forget", help="URLを電話帳から削除する")
+    harness_actions.add_parser("status", help="show the skill state of each harness")
+    commands.add_parser("status", help="show the dedicated Chrome and relay state")
+    commands.add_parser("list", help="show this project phonebook")
+    forget_command = commands.add_parser("forget", help="remove a URL from the phonebook")
     forget_command.add_argument("url")
     return parser
 
 
+def _install(typesafe_env: Path | None) -> None:
+    # 足りないものは、データを動かす前にすべて確かめる。
+    env_file = typesafe_env or settings.known_env_path()
+    settings.check_env_file(env_file)
+    extension_id()
+    platforms.current().host_executable(project_root())
+    system = platforms.current()
+    env_file = env_file.resolve()
+    moved = migrate.move_data_dir()
+    if moved and env_file.is_relative_to(system.legacy_data_dir().resolve()):
+        env_file = system.data_dir() / env_file.relative_to(system.legacy_data_dir().resolve())
+    saved = settings.save_env_path(env_file)
+    host = install_native_host()
+    # 以前のデータがそのまま残る時は、以前の登録も残す（古いCLIがまだ使っている）。
+    if not system.legacy_data_dir().exists():
+        remove_legacy_native_host()
+    dedicated_browser = browser.prepare()
+    _print({
+        "status": "installed",
+        "moved_from_jev_bookmarks": moved,
+        "host_manifest": str(host),
+        "settings": str(saved),
+        "extension_directory": str(extension_directory()),
+        "extension_id": extension_id(),
+        "browser": dedicated_browser,
+    })
+
+
 def _run(args: argparse.Namespace) -> None:
     if args.command == "install":
-        # 指定の誤りは、データを動かす前に止める。
-        settings.check_env_file(args.typesafe_env)
-        moved = migrate.move_data_dir()
-        saved = settings.save_env_path(args.typesafe_env)
-        host = install_native_host()
-        # 以前のデータがそのまま残る時は、以前の登録も残す（古いCLIがまだ使っている）。
-        if not platforms.current().legacy_data_dir().exists():
-            remove_legacy_native_host()
-        dedicated_browser = browser.prepare()
-        _print({
-            "status": "installed",
-            "moved_from_jev_bookmarks": moved,
-            "host_manifest": str(host),
-            "settings": str(saved),
-            "extension_directory": str(extension_directory()),
-            "extension_id": extension_id(),
-            "browser": dedicated_browser,
-        })
+        _install(args.typesafe_env)
     elif args.command == "uninstall":
         relay_stopped = relay.stop()
         uninstall_native_host()
@@ -112,7 +152,7 @@ def _run(args: argparse.Namespace) -> None:
             "status": "uninstalled",
             "relay_stopped": relay_stopped,
             "removed_skills": harnesses.uninstall(),
-            "kept": [str(browser.profile_directory()), "各プロジェクトの kiterecall/ 電話帳"],
+            "kept": [str(browser.profile_directory()), "the kiterecall/ phonebook of each project"],
         })
     elif args.command == "harness" and args.action == "install":
         _print({"status": "installed", "harnesses": harnesses.install(args.names)})
@@ -133,20 +173,24 @@ def _run(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    platforms.current().prepare_process()
     argv = sys.argv[1:]
     try:
+        platforms.current().prepare_process()
         # mcp と ab の引数は、そのまま kitetab へ渡す。
-        if argv[:1] == ["mcp"] and not set(argv[1:]) <= {"--help", "-h", "--version", "-v"}:
-            _print({"status": "error", "code": "UsageError", "message": "mcp は引数を取りません"})
-            sys.exit(1)
         if argv[:1] in (["mcp"], ["ab"]):
+            answer = _local_answer(argv[0], argv[1:])
+            if answer is not None:
+                print(answer)
+                sys.exit(0)
+            if argv[0] == "mcp" and argv[1:]:
+                _print({"status": "error", "code": "UsageError", "message": "kiterecall mcp takes no arguments"})
+                sys.exit(1)
             sys.exit(_operate(argv[0], argv[1:]))
         if argv[:1] == ["run"]:
             _print({
                 "status": "error",
                 "code": "RemovedCommand",
-                "message": "run はなくなりました。open で開き、ページを操作してから keep で記録してください",
+                "message": "run was removed: use open, operate the page, then keep",
             })
             sys.exit(1)
         _run(_parser().parse_args(argv))

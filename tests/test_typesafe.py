@@ -23,7 +23,7 @@ def test_answer_command_name_is_looked_up_outside_the_project(monkeypatch, tmp_p
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PATH", ".")
     monkeypatch.setenv("TYPESAFE_ANSWER_COMMAND", "helper --mode jev")
-    with pytest.raises(typesafe.TypeSafeError, match="PATHにありません: helper"):
+    with pytest.raises(typesafe.TypeSafeError, match="not on PATH: helper"):
         typesafe._evaluate({}, {})
 
 

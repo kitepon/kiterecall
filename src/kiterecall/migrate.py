@@ -30,12 +30,12 @@ def move_data_dir() -> bool:
         return False
     if _chrome_running(old / "chrome-profile"):
         profile = old / "chrome-profile"
-        raise BrowserSetupError(f"以前の専用Chrome（{profile}）を閉じてから、install を実行し直してください")
+        raise BrowserSetupError(f"Close the old dedicated Chrome ({profile}), then run install again")
     try:
         old.rename(new)
     except OSError as exc:
         raise BrowserSetupError(
-            f"{old} を {new} へ移せません: {exc}。以前のBrowser Harnessの常駐（browser_harness.daemon）を"
-            "終了してから、install を実行し直してください"
+            f"Cannot move {old} to {new}: {exc}. Stop the old Browser Harness daemon "
+            "(browser_harness.daemon), then run install again"
         ) from exc
     return True

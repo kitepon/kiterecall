@@ -24,16 +24,16 @@ def search(goal: str) -> list[dict]:
     try:
         reply = platforms.current().ask(data_dir(), request)
     except OSError as exc:
-        raise HistoryError(f"Chrome履歴の接続に失敗しました: {exc}") from exc
+        raise HistoryError(f"Cannot connect to Chrome history: {exc}") from exc
     if not reply:
-        raise HistoryError("Chrome履歴の接続が閉じました")
+        raise HistoryError("The Chrome history connection closed")
     try:
         response = json.loads(reply)
         if response.get("error"):
-            raise HistoryError(f"Chrome履歴の検索に失敗しました: {response['error']}")
+            raise HistoryError(f"Chrome history search failed: {response['error']}")
         candidates = response["candidates"]
         if not isinstance(candidates, list):
-            raise ValueError("候補が配列ではありません")
+            raise ValueError("candidates is not a list")
         return candidates
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-        raise HistoryError("Chrome履歴の応答形式が不正です") from exc
+        raise HistoryError("Chrome history returned an invalid response") from exc

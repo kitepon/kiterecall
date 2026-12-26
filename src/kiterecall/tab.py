@@ -27,7 +27,7 @@ class PageError(RuntimeError):
 def scope() -> str:
     name = os.environ.get("KITETAB_SCOPE") or "kiterecall"
     if not _SCOPE.fullmatch(name):
-        raise BrowserSetupError(f"KITETAB_SCOPE が不正です: {name}（英数字と _ - の1〜48文字）")
+        raise BrowserSetupError(f"Invalid KITETAB_SCOPE: {name} (1-48 letters, digits, _ or -)")
     return name
 
 
@@ -40,7 +40,7 @@ def canonical(url: str) -> str:
             raise ValueError
         host = f"[{host}]" if ":" in host else host.encode("idna").decode("ascii")
     except (ValueError, UnicodeError) as exc:
-        raise PageError(f"http(s) のURLではありません: {url}") from exc
+        raise PageError(f"Not an http(s) URL: {url}") from exc
     if port and port != {"http": 80, "https": 443}[scheme]:
         host = f"{host}:{port}"
     if "@" in parts.netloc:
@@ -74,13 +74,13 @@ class _Cdp:
 def _browser():
     state = relay.read_state()
     if state is None:
-        raise PageError("KiteTab中継の接続先がありません")
+        raise PageError("No KiteTab relay endpoint")
     try:
         # "ab-" は kitetab の ab と mcp --scope が使う区画で、切断してもタブが残る。
         with relay.open_socket(state, f"ab-{scope()}") as connection:
             yield _Cdp(connection)
     except (OSError, TimeoutError, ValueError, websockets.WebSocketException) as exc:
-        raise PageError(f"専用Chromeとの接続に失敗しました: {exc}") from exc
+        raise PageError(f"Cannot connect to the dedicated Chrome: {exc}") from exc
 
 
 def _attach(cdp: _Cdp, target: str) -> str:
@@ -113,12 +113,12 @@ def open_page(url: str) -> tuple[str, dict]:
                 loaded = page is not None and page["url"] != "about:blank" and ready == "complete"
                 blank = page is None or page["url"] == "about:blank" or page["url"].startswith("chrome-error:")
                 if failure and blank:
-                    raise PageError(f"ページを開けません: {url}: {failure}")
+                    raise PageError(f"Cannot open the page: {url}: {failure}")
                 if loaded or time.monotonic() > deadline:
                     break
                 time.sleep(0.1)
             if blank:
-                raise PageError(f"ページを開けません: {url}")
+                raise PageError(f"Cannot open the page: {url}")
             cdp("Target.detachFromTarget", {"sessionId": session})
         except BaseException:
             cdp("Target.closeTarget", {"targetId": target})
@@ -143,4 +143,4 @@ def find_page(url: str) -> dict:
             cdp("Target.detachFromTarget", {"sessionId": session})
             if canonical(page["url"]) == wanted:
                 return page
-    raise PageError(f"このURLを表示しているタブがありません（スコープ {scope()}）: {wanted}")
+    raise PageError(f"No tab shows this URL (scope {scope()}): {wanted}")

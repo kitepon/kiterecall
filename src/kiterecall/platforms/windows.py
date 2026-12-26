@@ -14,6 +14,8 @@ from multiprocessing import AuthenticationError
 from multiprocessing.connection import Client, Listener
 from pathlib import Path
 
+from . import BrowserSetupError
+
 HOSTS_KEY = r"Software\Google\Chrome\NativeMessagingHosts"
 
 
@@ -77,7 +79,10 @@ def manifest_dir(data_dir: Path) -> Path:
 
 def host_executable(root: Path) -> Path:
     if not (root / ".venv" / "Scripts" / "python.exe").is_file():
-        raise RuntimeError("プロジェクトの .venv がありません。uv sync --locked を実行してください")
+        raise BrowserSetupError(
+            f"{root} has no .venv. Run `uv sync --locked` in the KiteRecall checkout "
+            "and install it with `uv tool install --editable .`"
+        )
     return root / "bin" / "native-host.cmd"
 
 
@@ -121,7 +126,7 @@ def chrome_executable() -> Path:
         candidate = Path(root) / "Google" / "Chrome" / "Application" / "chrome.exe"
         if candidate.is_file():
             return candidate
-    raise RuntimeError("Google Chromeがありません。公式インストーラーで導入してください")
+    raise RuntimeError("Google Chrome was not found. Install it with the official installer")
 
 
 def _child_environment() -> dict[str, str]:
@@ -185,7 +190,7 @@ def launch_detached(command: list[str], window: bool) -> None:
             return
         except PermissionError:
             continue
-    raise RuntimeError(f"起動できませんでした: {command[0]}")
+    raise RuntimeError(f"Cannot start: {command[0]}")
 
 
 def _identity(data_dir: Path) -> str:
@@ -213,7 +218,7 @@ def _write_key(data_dir: Path) -> bytes:
         except (OSError, EOFError, AuthenticationError):
             path.unlink()
         else:
-            raise RuntimeError("Chrome履歴のホストが既に稼働しています")
+            raise RuntimeError("The Chrome history host is already running")
     authkey = secrets.token_bytes(32)
     with open(path, "xb") as handle:
         handle.write(authkey)
@@ -260,12 +265,12 @@ def ask(data_dir: Path, request: bytes) -> str:
     try:
         authkey = _key_path(data_dir).read_bytes()
     except FileNotFoundError as exc:
-        raise ConnectionError("Chrome履歴のホストが起動していません") from exc
+        raise ConnectionError("The Chrome history host is not running") from exc
     try:
         with Client(_address(data_dir), family="AF_PIPE", authkey=authkey) as connection:
             connection.send_bytes(request)
             if not connection.poll(45):
-                raise TimeoutError("Chrome履歴のホストが応答しませんでした")
+                raise TimeoutError("The Chrome history host did not answer")
             return connection.recv_bytes(4_000_000).decode("utf-8")
     except (EOFError, AuthenticationError) as exc:
         raise ConnectionError(str(exc) or type(exc).__name__) from exc
