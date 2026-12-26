@@ -1,6 +1,6 @@
 ---
 name: kiterecall
-description: Reopen a web page you have visited, or find the entry page for a goal, in the dedicated KiteRecall Chrome while working in a Git project (for example "open the account list in MF" or "go to that settings page again"). `kiterecall open` picks a page from the project phonebook or the dedicated Chrome history and opens it in a background tab; after operating it, `kiterecall keep` saves the useful page.
+description: Reopen a web page you have visited, or find the entry page for a goal, in the dedicated KiteRecall Chrome while working in a Git project (for example "open the staging deploy dashboard" or "go to that settings page again"). `kiterecall open` picks a page from the project phonebook or the dedicated Chrome history and opens it in a background tab; after operating it, `kiterecall keep` saves the useful page.
 ---
 <!-- kiterecall:managed -->
 # KiteRecall

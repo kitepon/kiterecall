@@ -3,12 +3,22 @@ name = "kiterecall"
 version = "0.4.0"
 description = "行ったことのあるページを電話帳とChrome履歴から選んで開き直し、役立ったページをプロジェクトごとに記録する"
 license = "MIT"
+readme = "README.md"
+authors = [{ name = "kitepon.dev" }]
+keywords = ["ai-agent", "browser", "chrome", "history", "mcp", "claude-code", "codex"]
 requires-python = ">=3.12"
 dependencies = [
   "filelock>=3.32.7,<5",
   "httpx[http2]>=0.28,<1",
   "websockets>=15,<16",
 ]
+
+[project.urls]
+Homepage = "https://kitepon.dev/"
+Repository = "https://github.com/kitepon/kiterecall"
+Issues = "https://github.com/kitepon/kiterecall/issues"
+Security = "https://github.com/kitepon/kiterecall/security/policy"
+Changelog = "https://github.com/kitepon/kiterecall/blob/main/CHANGELOG.md"
 
 [project.scripts]
 kiterecall = "kiterecall.cli:main"

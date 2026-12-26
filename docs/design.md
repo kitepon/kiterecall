@@ -4,31 +4,31 @@ KiteRecall remembers where you have been and takes an agent back there. It picks
 
 KiteRecall does **not** operate pages: no operation loop, no text model. The calling agent operates the tab with `chrome-devtools-mcp` (primary) or `agent-browser` (CLI), both through the KiteTab relay.
 
-Successor of `jev-bookmarks` (spec change approved by the owner, 2026-12-26).
+Successor of `jev-bookmarks`.
 
 ## 1. Function diagram
 
 ```mermaid
 graph LR
-  AI[Calling agent]
+  AI["Calling agent"]
   subgraph KiteRecall
-    CLI[cli] --> R[run: recall / keep]
-    R --> PB[phonebook]
-    R --> TS[typesafe]
-    R --> CH[chrome: prepare / tab / history]
-    CLI --> HS[harness-skill]
-    CH --> SY[system: OS adapter]
-    EXT[history extension] -- Native Messaging --> NH[native host]
-    CH -- socket / pipe --> NH
+    CLI["cli"] --> R["run: open / keep"]
+    R --> PB["phonebook"]
+    R --> TS["typesafe"]
+    R --> CH["chrome: prepare / tab / history"]
+    CLI --> HS["harness-skill"]
+    CH --> SY["system: OS adapter"]
+    EXT["history extension"] -->|"Native Messaging"| NH["native host"]
+    CH -->|"socket / pipe"| NH
   end
-  AI -->|open, keep| CLI
-  AI -->|operates the tab| TOOL[chrome-devtools-mcp / agent-browser]
-  TOOL --> RL[KiteTab relay]
-  CH -->|CDP + token| RL
-  CH -->|loadUnpacked only| DC[dedicated Chrome]
+  AI -->|"open, keep"| CLI
+  AI -->|"operates the tab"| TOOL["chrome-devtools-mcp / agent-browser"]
+  TOOL --> RL["KiteTab relay"]
+  CH -->|"CDP + token"| RL
+  CH -->|"loadUnpacked only"| DC["dedicated Chrome"]
   RL --> DC
   DC --> EXT
-  TS --> API[TypeSafe API or TYPESAFE_ANSWER_COMMAND]
+  TS --> API["TypeSafe API or TYPESAFE_ANSWER_COMMAND"]
 ```
 
 KiteTab is used only through its public CLI (`kitetab relay`, `kitetab mcp`, `kitetab ab`), its endpoint file and its CDP endpoint.
@@ -37,17 +37,17 @@ KiteTab is used only through its public CLI (`kitetab relay`, `kitetab mcp`, `ki
 
 ```mermaid
 flowchart TD
-  G[open goal] --> P[(git-root/kiterecall/bookmarks.json)]
-  P -- up to 80 --> C1{Jev choice: title + host/path}
-  C1 -- none --> H[history: up to 80 candidates] --> C2{Jev choice}
-  C2 -- none --> NE[no_entry: no tab opened]
-  C1 -- url --> T[background tab in scope]
-  C2 -- url --> T
-  T --> O[result: url, title, text, tab]
-  O --> A[agent operates the tab]
-  A --> K[keep goal url] --> F{tab in scope with that url} --> J{Jev noul: host/path, title, masked text <= 1800}
-  J -- p >= 0.75 --> S[(remember goal, url, title, useful_at)]
-  J -- p < 0.75 --> N[saved: false]
+  G["open goal"] --> P[("git-root/kiterecall/bookmarks.json")]
+  P -->|"up to 80"| C1{"Jev choice: title + host/path"}
+  C1 -->|"none"| H["history: up to 80 candidates"] --> C2{"Jev choice"}
+  C2 -->|"none"| NE["no_entry: no tab opened"]
+  C1 -->|"url"| T["background tab in scope"]
+  C2 -->|"url"| T
+  T --> O["result: url, title, text, tab"]
+  O --> A["agent operates the tab"]
+  A --> K["keep goal url"] --> F{"tab in scope with that url"} --> J{"Jev noul: host/path, title, masked text <= 1800"}
+  J -->|"p >= 0.75"| S[("remember goal, url, title, useful_at")]
+  J -->|"p < 0.75"| N["saved: false"]
 ```
 
 Masking before sending page text: every e-mail address (`[EMAIL]`, ASCII-bounded so Japanese text after it stays), then every run of digits of any length, half or full width, including digits joined by `, . - /`, dashes or spaces (`[NUM]`: amounts, card, phone, postal, account numbers and PINs); a run ends on a digit and the surrounding text stays. Titles and paths are not masked. A candidate or page URL is sent as host, non-default port and path: never userinfo.
@@ -69,7 +69,7 @@ Sent to TypeSafe: goal, candidate title + host/path, observed host/path + title 
 
 Every failure the CLI reports is `{status: error, code, message}` with exit 1, including a broken or unreadable `settings.json` / env file (the message names `kiterecall install --typesafe-env`). Help, messages and the managed skill are in English.
 
-`KITETAB_SCOPE` overrides the scope (`kiterecall`). shortcut: agents that share the scope see each other's tabs; give each its own `KITETAB_SCOPE` when that collides.
+`KITETAB_SCOPE` overrides the scope (`kiterecall`). Agents that share the scope see each other's tabs; give each its own `KITETAB_SCOPE` when that collides.
 
 `run` is removed: it prints an error naming `open` and `keep`. `--browser-env` and `TEXT_MODEL_*` are removed. `BrowserUseError` becomes `PageError`; `HistoryError`, `TypeSafeError`, `PhonebookError`, `ProjectHomeError`, `HarnessError`, `BrowserSetupError` stay.
 
@@ -144,7 +144,7 @@ Dependencies removed: `jev-ultrafast`, `browser-harness`. External prerequisite 
 
 Renamed: package, CLI, `KITERECALL_HOME`, data directory (`kiterecall` / `KiteRecall`), native host `dev.kitepon.kiterecall.history` and registry key, socket and pipe prefix, skill directory and marker, project phonebook folder `kiterecall/`, extension name. Kept: `TYPESAFE_*`, "Jev" as the judging model, extension key and ID. The old "dedicated-chrome" channel literals are removed.
 
-shortcut: one-time move from jev-bookmarks, delete two releases later.
+The one-time move from jev-bookmarks is removed two releases later.
 
 `install` order: find the env file (option, current settings, jev-bookmarks settings), check it defines a judge key or command, check the extension manifest and the checkout's native host and `.venv`, move data, save settings, register host, prepare. A failed check changes nothing.
 
@@ -168,7 +168,7 @@ Old `settings.json`: only `typesafe_env` is read; `browser_env` is ignored. Afte
 | rename fails otherwise | access | `PhonebookError`; never an empty new folder. A lost race is one where the new folder exists and the old one is gone |
 | both | access | new used, old untouched |
 
-The extension's worker is `history.js` (was `background.js`): a reused profile keeps the old worker script cached even after `loadUnpacked` with a newer version, and it went on calling the old host (reproduced on Linux, Chrome, 2026-12-26). shortcut: rename the file again if a later change to it is not picked up.
+The extension's worker is `history.js` (was `background.js`): a reused profile keeps the old worker script cached even after `loadUnpacked` with a newer version, and it went on calling the old host (reproduced on Linux, Chrome, 2026-12-26). If a later change to it is not picked up, rename the file again.
 
 Old skill: `harness install` removes a `jev-bookmarks` `SKILL.md` only when it carries our old marker.
 
