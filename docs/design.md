@@ -144,7 +144,7 @@ shortcut: one-time move from jev-bookmarks, delete two releases later.
 | old only, old Chrome closed (its `DevToolsActivePort` does not answer) | install | one rename -> new |
 | old only, old Chrome running (its CDP port answers, or on macOS/Linux its `SingletonLock` PID is alive) | install | unchanged; asks to close it and rerun |
 | old only, rename fails (an old harness daemon may hold files on Windows) | install | unchanged; error names path and daemon; no copy, no fresh directory |
-| old only | open, keep, status | unchanged; says to run install |
+| old only | open, keep / status | unchanged; says to run install / reports the new, still empty directory |
 | both | install | new used, old untouched |
 | neither | install | fresh |
 | new, earlier failure after the rename | install | move skipped, rest repeats |
@@ -186,4 +186,8 @@ Old skill: `harness install` removes a `jev-bookmarks` `SKILL.md` only when it c
 
 ## 9. Verification
 
-Unit: state tables 5 and 7 with a fake relay and fake OS adapter. Live (Linux, then macOS and Windows): `install` including the move on a copy of a real data directory, `open` -> operate with both tools -> `keep`, `uninstall`. Also live: a relay restart under a running `mcp` and between two `ab` calls, and on Windows the relay start without a console window. Unit: a `kitetab`, `cmd.exe` or `powershell.exe` planted in the current directory is never chosen.
+Unit: state tables 5 and 7 with a fake relay and fake OS adapter. Live (Linux, then macOS and Windows): `install` including the move on a copy of a real data directory, `open` -> operate with both tools -> `keep`, `uninstall`.
+
+Verified live on Linux: with the relay killed under a running `kiterecall mcp`, the next `ab` call starts a relay with a new token, `ab` relaunches agent-browser on a blank page, and the MCP server's next tool call succeeds (with new page ids; the earlier tabs are no longer visible to the scope).
+
+ Unit: a `kitetab`, `cmd.exe` or `powershell.exe` planted in the current directory is never chosen.
