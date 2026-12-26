@@ -3,7 +3,7 @@
   "owner": "kitepon",
   "scope": "Dedicated Chrome profile, KiteTab relay lifecycle, scope tabs, history extension, Native Messaging host and its registration, one-time data move.",
   "provides": [
-    "prepare, status, register, relay, move_data_dir, search, open_page, find_page"
+    "prepare, status, register, relay, move_data_dir, search, open_page, find_page, canonical"
   ],
   "uses": [
     {

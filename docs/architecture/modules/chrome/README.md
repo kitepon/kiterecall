@@ -16,6 +16,7 @@ graph LR
 
 - `prepare` returns only when the dedicated Chrome, the history connection and the relay answer, else `BrowserSetupError`.
 - `relay.ensure` never starts Chrome; `relay.stop` is idempotent.
+- `canonical(url)` is the one URL form compared by `keep` and `forget`.
 - `open_page(url)` returns a background tab of the scope, or `PageError` with no tab left. `find_page(url)` reads the scope's tab showing that URL, or `PageError`.
 - `search(goal)` returns at most 80 history candidates or raises `HistoryError`.
 - The native host serves only the dedicated extension origin. The profile is never deleted.
