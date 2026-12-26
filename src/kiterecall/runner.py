@@ -19,6 +19,7 @@ def _goal(goal: str) -> str:
     goal = goal.strip()
     if not goal:
         raise tab.PageError("Enter a goal")
+    goal.encode("utf-8")  # UTF-8で表せない目的は、電話帳や判定へ渡す前に UnicodeEncodeError にする
     return goal
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from kiterecall import cli, mcp_stdio, phonebook, platforms, settings, typesafe
+from kiterecall import cli, mcp_stdio, phonebook, platforms, runner, settings, typesafe
 
 
 @pytest.mark.parametrize(
@@ -185,3 +185,25 @@ def test_a_non_utf8_skill_does_not_stop_the_harness_commands(tmp_path, monkeypat
     assert cli.harnesses.uninstall() == []
     with pytest.raises(cli.harnesses.HarnessError):
         cli.harnesses.install(["claude"])
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("forget", "http://x/\udcff"),
+        ("harness", "install", "\udcff"),
+        ("open", "\udcff"),
+        ("keep", "g", "http://x/\udcff"),
+    ],
+)
+def test_a_lone_surrogate_argument_is_a_json_error(tmp_path, monkeypatch, capsys, argv):
+    (tmp_path / ".git").mkdir()
+    monkeypatch.chdir(tmp_path)
+    code, out = run(monkeypatch, capsys, *argv)
+    assert json.loads(out)
+    assert code in (0, 1)
+
+
+def test_a_goal_that_is_not_utf8_fails_before_the_judge(monkeypatch):
+    with pytest.raises(UnicodeEncodeError):
+        runner._goal("\udcff")

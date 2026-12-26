@@ -30,6 +30,7 @@ from .install import (
     remove_legacy_native_host,
     uninstall_native_host,
 )
+from .paths import data_dir
 
 ERRORS = (
     history_bridge.HistoryError,
@@ -45,7 +46,8 @@ ERRORS = (
 
 
 def _print(payload: dict | list) -> None:
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    # 引数のUTF-8でないバイトは単独のサロゲートになる。置き換えないと、エラーの表示自体が失敗する。
+    print(json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8", "replace").decode("utf-8"))
 
 
 USAGE = {
@@ -149,6 +151,7 @@ def _run(args: argparse.Namespace) -> None:
     elif args.command == "uninstall":
         relay_stopped = relay.stop()
         uninstall_native_host()
+        platforms.current().remove_ipc_dir(data_dir())
         settings.settings_path().unlink(missing_ok=True)
         _print({
             "status": "uninstalled",

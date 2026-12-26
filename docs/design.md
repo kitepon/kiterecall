@@ -140,7 +140,7 @@ The relay is detached from the caller like Chrome is. linux: `systemd-run --user
 | harness-skill | `harnesses/` | the managed skill: install, status, uninstall |
 | system | `paths`, `platforms/` | data directory, OS differences, local IPC, `launch_detached`, `find_program`, `command_line` |
 
-External prerequisites: Node.js 22+ and `npm install -g kitetab` (which pins `agent-browser` and `chrome-devtools-mcp`).
+External prerequisites: Node.js 22+ and `npm install -g kitetab` (0.1.1 or newer; it pins `agent-browser` and `chrome-devtools-mcp`).
 
 ## 7. Rename, one-time move, uninstall
 
@@ -174,7 +174,7 @@ The extension's worker is `history.js` (was `background.js`): a reused profile k
 
 Old skill: `harness install` removes a `jev-bookmarks` `SKILL.md` only when it carries our old marker.
 
-`uninstall` keeps `data_dir/chrome-profile` and every phonebook. It removes: the relay process and `data_dir/relay/`, the native host manifest (new and `ai.jevbookmarks.history`), on Windows the HKCU key (the old one only when it points into our directories), on macOS and Linux the empty history socket directory `/tmp/kiterecall-<uid>-<hash>` (one still in use stays), `settings.json`, and managed `SKILL.md` files. MCP registrations and the npm packages are the user's to remove.
+`uninstall` keeps `data_dir/chrome-profile` and every phonebook. It removes: the relay process and `data_dir/relay/`, the native host manifest (new and `ai.jevbookmarks.history`), on Windows the HKCU key (the old one only when it points into our directories), on macOS and Linux the empty history socket directory `/tmp/kiterecall-<uid>-<hash>` (one still in use stays; the history host also removes it when it exits), `settings.json`, and managed `SKILL.md` files. MCP registrations and the npm packages are the user's to remove.
 
 ## 8. Security
 
@@ -195,6 +195,8 @@ Old skill: `harness install` removes a `jev-bookmarks` `SKILL.md` only when it c
 | a `.cmd` / `.bat` shim | `command_line` returns one string that goes explicitly through that `cmd.exe` (elsewhere the list unchanged); arguments with space or `&\|<>()^%!,;=` are quoted and `%` cannot expand. Used for the relay start, `mcp` / `ab` and the answer command |
 | what the shim and other children start by bare name (`node`) | `NoDefaultCurrentDirectoryInExePath=1` is set for every CLI process and inherited. WMI does not inherit: the relay start and Chrome get the environment (without `TYPESAFE_*`) and `System32` as working directory explicitly, and so does the direct-start fallback |
 | Python's own `-m` (UTF-8 re-exec, native host) | `-P`, so nothing is imported from the current directory |
+
+In the env file, one quote pair around a whole value is removed, unless a quote of the same kind appears inside or the pair quotes the path of an existing file that contains a space.
 
 ## 9. Verification
 

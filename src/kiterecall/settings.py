@@ -19,7 +19,9 @@ def _unquote(value: str) -> str:
     quote = value[:1]
     if quote in ('"', "'") and len(value) > 1 and value.endswith(quote):
         inner = value[1:-1]
-        if not re.search(rf"(?<!\\){quote}", inner):
+        # 空白を含む実在のファイルを囲む引用符は、コマンドの引数分けに要るので残す。
+        path_with_space = " " in inner and Path(inner).is_file()
+        if not path_with_space and not re.search(rf"(?<!\\){quote}", inner):
             return inner
     return value
 

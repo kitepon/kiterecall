@@ -6,7 +6,7 @@
 - `run` を廃止し、`open`（選んで開く）と `keep`（判定して記録）に分けた。ページの操作は呼び出したAIが、`kiterecall mcp`（chrome-devtools-mcp）か `kiterecall ab`（agent-browser）で行う。
 - `jev-ultrafast` と `browser-harness` への依存を外し、[KiteTab](https://github.com/kitepon/kitetab) の中継を使う。Node.js 22以上が要る。
 - `install` が以前の専用プロファイルを引き継ぐ。プロジェクトの `jev-bookmark/` は `kiterecall/` へ移る。`--browser-env` は廃止した。
-- `uninstall` を足した。
+- `uninstall` を足した。空になった履歴接続のソケット用フォルダーも消す。
 - `--version` を足した。`mcp` は `--help` と `--version` のほかに引数を受け付けない。どちらも何も起動せずに答える。
 - 送る表示文の伏せ字を直した。日本語に隣接する番号、区切りのある番号、短い番号も伏せる。URLの利用者情報は送らない。
 - `install` の `--typesafe-env` は、既存の設定があれば省略できる。足りないものはデータを動かす前に確かめる。
@@ -14,7 +14,7 @@
 - `mcp` と `ab` は、専用Chromeが止まっていれば使う時に起動する。
 - KiteTab 0.1.1以上が要る。中継のポートが変わっても、`ab` はそのまま使える。
 - 環境ファイルのBOMと、引用符を含むコマンドを正しく読むようにした。
-- 読めない電話帳やスキル、未設定の状態も、JSONのエラーで返すようにした。
+- 読めない電話帳やスキル、未設定の状態、UTF-8でない引数も、JSONのエラーで返すようにした。
 - 中継のトークンは起動のたびに新しくなる。動いている `mcp` の登録は、中継を起動し直してもそのまま使える。
 - 作業中のフォルダーに置かれた同名のプログラムを起動しない（Windowsの `kitetab`・`cmd.exe`・PowerShell・`node` など）。
 - 拡張の処理を `history.js` に改名した。引き継いだプロファイルでは、Chromeが古い処理を使い続けて接続できなかった。

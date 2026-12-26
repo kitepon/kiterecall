@@ -48,3 +48,12 @@ def test_one_enclosing_quote_pair_and_bom_are_removed(tmp_path: Path, value: str
     env_file = tmp_path / "typesafe.env"
     env_file.write_text(f"TYPESAFE_API_KEY={value}\n", encoding="utf-8-sig")
     assert settings.check_env_file(env_file) == {"TYPESAFE_API_KEY": read}
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_a_quoted_program_path_with_spaces_keeps_its_quotes(tmp_path: Path, quote: str):
+    program = tmp_path / "my judge.py"
+    program.write_text("", encoding="utf-8")
+    env_file = tmp_path / "typesafe.env"
+    env_file.write_text(f"TYPESAFE_ANSWER_COMMAND={quote}{program}{quote}\n", encoding="utf-8")
+    assert settings.check_env_file(env_file)["TYPESAFE_ANSWER_COMMAND"] == f"{quote}{program}{quote}"

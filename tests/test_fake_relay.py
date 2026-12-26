@@ -95,7 +95,14 @@ def test_uninstall_from_the_cli_removes_our_files_only(fake: FakeRelay, tmp_path
     foreign.write_bytes("自作のスキル".encode("cp932"))
     cli.harnesses.install(["claude"])
     monkeypatch.setattr(sys, "argv", ["kiterecall", "uninstall"])
+    ipc = None
+    if sys.platform != "win32":
+        from kiterecall.platforms import posix
+
+        ipc = posix.socket_path(data).parent
+        ipc.mkdir(mode=0o700, exist_ok=True)
     cli.main()
+    assert ipc is None or not ipc.exists()
     report = json.loads(capsys.readouterr().out)
     assert report["relay_stopped"] and unregistered == [True]
     assert report["removed_skills"] == [str(tmp_path / ".claude" / "skills" / "kiterecall" / "SKILL.md")]
