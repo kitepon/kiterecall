@@ -5,6 +5,7 @@ import os
 import shutil
 import socket
 import time
+from urllib.parse import urlsplit
 
 import websockets
 from filelock import FileLock
@@ -60,7 +61,7 @@ def running() -> bool:
 
 
 def kitetab() -> str:
-    executable = shutil.which("kitetab")
+    executable = platforms.find_program("kitetab")
     if not executable:
         raise BrowserSetupError("kitetab がありません。Node.js 22以上で npm install -g kitetab を実行してください")
     return executable
@@ -77,6 +78,13 @@ def _port_free(port: int) -> bool:
     return True
 
 
+def _last_port(state: dict | None) -> int:
+    try:
+        return urlsplit(state["url"]).port or DEFAULT_PORT
+    except (AttributeError, TypeError, ValueError):
+        return DEFAULT_PORT
+
+
 def ensure(profile) -> None:
     """中継が応答しなければ、呼び出し元から切り離して起動する。Chromeは起動しない。"""
     if running():
@@ -87,12 +95,11 @@ def ensure(profile) -> None:
         if running():
             return
         executable = kitetab()
-        state = read_state()
-        if state is None:
-            state_file().unlink(missing_ok=True)  # 壊れた接続先ファイルがあると中継が起動できない
-        port = int(state["url"].split("/")[2].rsplit(":", 1)[1]) if state else DEFAULT_PORT
+        port = _last_port(read_state())
+        # 古い接続先を消し、下の待ちが新しい中継の書いた内容だけを見るようにする。
+        state_file().unlink(missing_ok=True)
         if not _port_free(port):
-            port = 0  # 長く動いているMCPサーバーは、起動し直すまで古い接続先を持つ
+            port = 0  # 動いているMCPサーバーは、接続のたびに接続先ファイルを読むので追従する
         command = [executable, "relay", "--user-data-dir", str(profile), "--state-file", str(state_file())]
         try:
             platforms.current().launch_detached([*command, "--port", str(port)], window=False)

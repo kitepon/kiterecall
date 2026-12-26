@@ -8,7 +8,8 @@ from . import platforms
 def data_dir() -> Path:
     override = os.environ.get("KITERECALL_HOME")
     if override:
-        return Path(override).expanduser()
+        # 子プロセスは別の作業フォルダーで起動するので、絶対パスにする。
+        return Path(override).expanduser().absolute()
     return platforms.current().data_dir()
 
 

@@ -3,7 +3,8 @@
   "owner": "kitepon",
   "scope": "Data directory, OS differences and local IPC.",
   "provides": [
-    "OS adapter, data dir, atomic write"
+    "OS adapter, data dir, atomic write",
+    "find_program, command_line"
   ],
   "uses": [],
   "source": [

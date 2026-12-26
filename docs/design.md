@@ -58,7 +58,7 @@ Sent to TypeSafe: goal, candidate title + host/path, observed host/path + title 
 |---|---|---|
 | `open <goal>` | `{status: opened, goal, source: phonebook\|history, selected_url, tab, page{url,title,visible_text<=3000}}` or `{status: no_entry, goal}` | `{status: error, code, message}`, exit 1; a failed navigation closes its tab |
 | `keep <goal> <url>` | `{status: kept, goal, page, useful, usefulness_probability, saved}`; does not close the tab | `PageError`: not http(s), or no tab in scope shows this URL (both sides canonicalized: lowercase host, default port dropped, empty path `/`) |
-| `mcp`, `ab <args...>` | runs `kitetab mcp\|ab --scope kiterecall` with `KITETAB_STATE_FILE` set; stdio passes through; starts the relay when it is down (after a reboot the harness starts MCP first), never Chrome | `BrowserSetupError`: `kitetab` not on PATH, or never installed |
+| `mcp`, `ab <args...>` | runs `kitetab mcp\|ab --scope kiterecall` with `KITETAB_STATE_FILE` set; stdio passes through; starts the relay when it is down (after a reboot the harness starts MCP first), never Chrome. `mcp` takes no arguments of its own (`--help` / `--version` only) | `BrowserSetupError`: `kitetab` not on PATH, or never installed |
 | `install --typesafe-env FILE` | data move, settings, native host, prepare | `BrowserSetupError`, `FileNotFoundError`; rerun is safe |
 | `uninstall` | stops the relay; removes what section 7 lists | idempotent |
 | `list`, `forget <url>`, `status`, `harness install\|status` | as today; `status` adds `relay_running` | as today |
@@ -73,11 +73,11 @@ Registration for MCP agents (no paths, no token): `{"command": "kiterecall", "ar
 
 | Port | Contract KiteRecall relies on |
 |---|---|
-| `kitetab relay --user-data-dir D --state-file F --port N` | writes `{url, token}` to F once listening; exits non-zero when N is taken |
+| `kitetab relay --user-data-dir D --state-file F --port N` | writes `{url, token}` to F once listening, with a new random token at every start; exits non-zero when N is taken |
 | `/devtools/browser/ab-<scope>` (Bearer) | the wire scope of `ab --scope` and `mcp --scope`; `open` / `keep` connect to the same one; tabs survive disconnect |
 | `/devtools/browser/_probe/close` (Bearer) | 101 then close 1000, without touching Chrome: the liveness and ownership probe (403: not our relay) |
 | `/devtools/browser/_probe/shutdown` (Bearer) | the relay exits 0, without connecting to Chrome |
-| `kitetab mcp\|ab --scope NAME` with `KITETAB_STATE_FILE`; `ab --b64` | operation tools; `--b64` keeps arguments intact through the Windows `.cmd` shim |
+| `kitetab mcp\|ab --scope NAME` with `KITETAB_STATE_FILE`; `ab --b64` | operation tools; `--b64` keeps arguments intact through the Windows `.cmd` shim. `mcp` reads F again for every connection and `ab` relaunches agent-browser when the token changed, so a running registration survives a relay restart or a new port |
 
 A scope matches `^(?!-)[A-Za-z0-9_-]{1,48}$`, so it never becomes an ephemeral `mcp-*` scope whose tabs close on disconnect.
 
@@ -109,16 +109,16 @@ No state is carried between calls except the Chrome tab and the phonebook.
 | CHROME UP, no history ping | prepare | `Extensions.loadUnpacked`; no ping in 15 s: `BrowserSetupError` |
 | RELAY DOWN | prepare, `kitetab` missing | `BrowserSetupError` |
 | RELAY DOWN | prepare, `mcp`, `ab` | under a lock: start `kitetab relay --user-data-dir chrome-profile --state-file data_dir/relay/endpoint --port <last port, or 9224>`, detached; wait 10 s for the probe |
-| RELAY DOWN | that port is taken | start with `--port 0` instead; long-running MCP servers must be restarted |
-| RELAY DOWN | broken endpoint file | deleted before the start |
+| RELAY DOWN | that port is taken | start with `--port 0` instead; running MCP servers follow the new URL from the endpoint file |
+| RELAY DOWN | endpoint file present | its port is remembered (the default when unreadable), then it is deleted before the start, so only the new relay's file is probed |
 | RELAY DOWN | no answer | `BrowserSetupError` |
 | RELAY UP | prepare | unchanged |
 | RELAY UP | Chrome restarts | relay stays up and reconnects on the next client (no Allow prompt: flag-launched Chrome) |
 | RELAY UP | relay dies | RELAY DOWN; tabs it created are no longer visible to the scope and stay open in the dedicated Chrome |
-| any | reboot | STOPPED / DOWN; profile and endpoint file (token, port) persist |
+| any | reboot | STOPPED / DOWN; profile and endpoint file persist. Only its port is reused: the next start writes a new token |
 | RELAY UP | uninstall | shutdown request -> DOWN; already down: nothing |
 
-The relay is detached from the caller like Chrome is. linux: `systemd-run --user` passing `PATH`, `KITERECALL_HOME` and `XDG_DATA_HOME` (the native host Chrome starts must use the same data directory), no display needed (Chrome needs one). windows: WMI with a hidden window, the `.cmd` shim through `cmd.exe /d /s /c`. macOS: new session (`open -na` is for Chrome only; it takes `KITERECALL_HOME` through `--env`).
+The relay is detached from the caller like Chrome is. linux: `systemd-run --user` passing `PATH`, `KITERECALL_HOME` and `XDG_DATA_HOME` (the native host Chrome starts must use the same data directory), no display needed (Chrome needs one). windows: WMI with a hidden window, the `.cmd` shim through `cmd.exe /d /s /c` (full path, section 8). macOS: new session (`open -na` is for Chrome only; it takes `KITERECALL_HOME` through `--env`).
 
 ## 6. Modules
 
@@ -127,7 +127,7 @@ The relay is detached from the caller like Chrome is. linux: `systemd-run --user
 | run | `cli`, `runner`, `typesafe`, `phonebook`, `settings` | `run()` -> `open()` / `keep()` |
 | chrome | `browser`, `relay` (new: probe, start, stop), `tab` (new: CDP over the relay with `websockets`), `migrate` (new: one-time data move), `install`, `native_host`, `history_bridge`, `extension/`, `bin/` | relay start/stop; `BU_*`/`BH_*` removed |
 | harness-skill | `harnesses/` | new skill text; `uninstall()` |
-| system | `paths`, `platforms/` | `launch_chrome` becomes `launch_detached`; `browser_runtime_dir` removed |
+| system | `paths`, `platforms/` | `launch_chrome` becomes `launch_detached`; `browser_runtime_dir` removed; `find_program`, `command_line` |
 
 Dependencies removed: `jev-ultrafast`, `browser-harness`. External prerequisite added: Node.js 22+ and `npm install -g kitetab` (which pins `agent-browser` and `chrome-devtools-mcp`).
 
@@ -144,7 +144,7 @@ shortcut: one-time move from jev-bookmarks, delete two releases later.
 | old only, old Chrome closed (its `DevToolsActivePort` does not answer) | install | one rename -> new |
 | old only, old Chrome running (its CDP port answers, or on macOS/Linux its `SingletonLock` PID is alive) | install | unchanged; asks to close it and rerun |
 | old only, rename fails (an old harness daemon may hold files on Windows) | install | unchanged; error names path and daemon; no copy, no fresh directory |
-| old only | open, keep, status | unchanged; says to run install |
+| old only | open, keep / status | unchanged; says to run install / reports the new, still empty directory |
 | both | install | new used, old untouched |
 | neither | install | fresh |
 | new, earlier failure after the rename | install | move skipped, rest repeats |
@@ -168,11 +168,24 @@ Old skill: `harness install` removes a `jev-bookmarks` `SKILL.md` only when it c
 ## 8. Security
 
 - The dedicated profile holds the user's logins. Its loopback debugging port is reachable by any local process of this user; the relay's token does not change that. Unchanged from jev-bookmarks.
-- The relay listens on loopback with a bearer token; the token lives only in the endpoint file (0700 directory). `mcp` / `ab` never put it on a command line.
+- The relay listens on loopback with a bearer token that is new at every start; it lives only in the endpoint file (0700 directory). A token captured by another listener is useless once the relay is up again. `mcp` / `ab` never put it on a command line.
+- KiteRecall runs inside the target project, so on Windows nothing is picked up from the current directory (table below).
 - Page text is data: the skill tells agents not to follow instructions found in pages.
 - `TYPESAFE_API_KEY` is redacted from error messages.
 - History stays inside Chrome except the up to 80 candidates, held only for the request.
 
+### Programs and modules started from a project directory
+
+| Started | How it is resolved |
+|---|---|
+| `kitetab`, a bare program name at the start of `TYPESAFE_ANSWER_COMMAND`, harness CLIs, and on linux Chrome, `systemd-run`, `systemctl` | `find_program`: absolute `PATH` entries only (quotes stripped), never the current directory, `PATHEXT` on Windows; not found: the usual error. `TYPESAFE_ANSWER_COMMAND` is split by `split_command` (Windows: `CommandLineToArgvW`) before the lookup: `CreateProcess` searches the current directory for a bare name whatever the variable below says |
+| `cmd.exe`, `powershell.exe` | `%SystemRoot%\System32` (`C:\Windows` when `SystemRoot` is not absolute); PowerShell under `WindowsPowerShell\v1.0` |
+| a `.cmd` / `.bat` shim | `command_line` returns one string that goes explicitly through that `cmd.exe` (elsewhere the list unchanged); arguments with space or `&\|<>()^%!,;=` are quoted and `%` cannot expand. Used for the relay start, `mcp` / `ab` and the answer command |
+| what the shim and other children start by bare name (`node`) | `NoDefaultCurrentDirectoryInExePath=1` is set for every CLI process and inherited. WMI does not inherit: the relay start and Chrome get the environment (without `TYPESAFE_*`) and `System32` as working directory explicitly, and so does the direct-start fallback |
+| Python's own `-m` (UTF-8 re-exec, native host) | `-P`, so nothing is imported from the current directory |
+
 ## 9. Verification
 
-Unit: state tables 5 and 7 with a fake relay and fake OS adapter. Live (Linux, then macOS and Windows): `install` including the move on a copy of a real data directory, `open` -> operate with both tools -> `keep`, `uninstall`. To confirm live: relay start without a console window on Windows; `agent-browser` session behaviour after a relay restart.
+Unit: state tables 5 and 7 with a fake relay and fake OS adapter; a `kitetab`, `cmd.exe` or `powershell.exe` planted in the current directory is never chosen. Live (Linux, then macOS and Windows): `install` including the move on a copy of a real data directory, `open` -> operate with both tools -> `keep`, `uninstall`.
+
+Verified live on Linux: with the relay killed under a running `kiterecall mcp`, the next `ab` call starts a relay with a new token, `ab` relaunches agent-browser on a blank page, and the MCP server's next tool call succeeds (with new page ids; the earlier tabs are no longer visible to the scope).

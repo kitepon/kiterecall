@@ -6,7 +6,20 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import browser, harnesses, history_bridge, migrate, phonebook, platforms, relay, runner, settings, tab, typesafe
+from . import (
+    __version__,
+    browser,
+    harnesses,
+    history_bridge,
+    migrate,
+    phonebook,
+    platforms,
+    relay,
+    runner,
+    settings,
+    tab,
+    typesafe,
+)
 from .install import (
     BrowserSetupError,
     extension_directory,
@@ -40,13 +53,14 @@ def _operate(command: str, args: list[str]) -> int:
         # Windowsの .cmd はURLの & などを壊すので、引数はまとめて渡す。
         args = ["--b64", base64.urlsafe_b64encode(json.dumps(args).encode()).decode().rstrip("=")]
     return subprocess.run(
-        [relay.kitetab(), command, "--scope", tab.scope(), *args],
+        platforms.current().command_line([relay.kitetab(), command, "--scope", tab.scope(), *args]),
         env={**os.environ, "KITETAB_STATE_FILE": str(relay.state_file())},
     ).returncode
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="kiterecall")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
     open_command = commands.add_parser("open", help="目的に合う入口ページを背面のタブで開く")
     open_command.add_argument("goal")
@@ -123,6 +137,9 @@ def main() -> None:
     argv = sys.argv[1:]
     try:
         # mcp と ab の引数は、そのまま kitetab へ渡す。
+        if argv[:1] == ["mcp"] and not set(argv[1:]) <= {"--help", "-h", "--version", "-v"}:
+            _print({"status": "error", "code": "UsageError", "message": "mcp は引数を取りません"})
+            sys.exit(1)
         if argv[:1] in (["mcp"], ["ab"]):
             sys.exit(_operate(argv[0], argv[1:]))
         if argv[:1] == ["run"]:

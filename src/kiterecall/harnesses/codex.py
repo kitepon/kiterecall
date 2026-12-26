@@ -1,8 +1,9 @@
 """Codex: ユーザーのスキルは $CODEX_HOME/skills（既定は ~/.codex/skills）から読む。"""
 
 import os
-import shutil
 from pathlib import Path
+
+from ..platforms import find_program
 
 NAME = "codex"
 NOTES = """## Codexでの実行
@@ -18,7 +19,7 @@ def _home() -> Path:
 
 
 def detect() -> bool:
-    return shutil.which("codex") is not None or _home().is_dir()
+    return find_program("codex") is not None or _home().is_dir()
 
 
 def skill_dir() -> Path:
