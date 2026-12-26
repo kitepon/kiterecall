@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from pathlib import Path
 
 from . import platforms
@@ -13,10 +14,20 @@ def settings_path() -> Path:
     return data_dir() / "settings.json"
 
 
+def _unquote(value: str) -> str:
+    """値の全体を囲む一組の引用符だけを外す。コマンド内の引用符は split_command が解釈する。"""
+    quote = value[:1]
+    if quote in ('"', "'") and len(value) > 1 and value.endswith(quote):
+        inner = value[1:-1]
+        if not re.search(rf"(?<!\\){quote}", inner):
+            return inner
+    return value
+
+
 def check_env_file(typesafe_env: Path) -> dict[str, str]:
     """環境ファイルから判定用の値を読む。読めないか、値が一つも無ければ直し方を示して失敗する。"""
     try:
-        lines = typesafe_env.read_text(encoding="utf-8").splitlines()
+        lines = typesafe_env.read_text(encoding="utf-8-sig").splitlines()
     except (OSError, UnicodeDecodeError) as exc:
         raise platforms.BrowserSetupError(f"Cannot read the env file {typesafe_env}: {exc}. Fix it or {FIX}") from exc
     values = {}
@@ -26,7 +37,7 @@ def check_env_file(typesafe_env: Path) -> dict[str, str]:
             continue
         key, value = clean.split("=", 1)
         key = key.removeprefix("export ").strip()
-        value = value.strip().strip('"').strip("'")
+        value = _unquote(value.strip())
         if key in KEYS and value:
             values[key] = value
     if not values:
@@ -66,7 +77,7 @@ def save_env_path(typesafe_env: Path) -> Path:
 
 def require_installed() -> None:
     if not settings_path().is_file():
-        raise FileNotFoundError("KiteRecall is not set up: run `kiterecall install --typesafe-env <FILE>`")
+        raise platforms.BrowserSetupError("KiteRecall is not set up: run `kiterecall install --typesafe-env <FILE>`")
 
 
 def load_environment() -> None:

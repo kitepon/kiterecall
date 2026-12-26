@@ -40,6 +40,7 @@ ERRORS = (
     BrowserSetupError,
     harnesses.HarnessError,
     OSError,
+    ValueError,  # 文字の変換やURLの解釈の失敗
 )
 
 
@@ -53,7 +54,8 @@ USAGE = {
     "The dedicated Chrome starts at the first tool call.",
     "ab": "usage: kiterecall ab <agent-browser command> [args...]\n\n"
     "Runs an agent-browser command against the KiteRecall tabs, starting the dedicated Chrome if needed.\n"
-    "Example: kiterecall ab snapshot",
+    "Example: kiterecall ab snapshot\n"
+    "agent-browser's own help for a command: kitetab ab <command> --help",
 }
 
 

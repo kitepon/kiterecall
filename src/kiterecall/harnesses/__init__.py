@@ -33,9 +33,14 @@ def _legacy_file(harness: ModuleType) -> Path:
     return harness.skill_dir().with_name("jev-bookmarks") / "SKILL.md"
 
 
+def _read_skill(path: Path) -> str:
+    # 他人のスキルが UTF-8 でなくても、目印の有無は確かめられる。
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
 def _remove_managed(path: Path, marker: str) -> bool:
     """自分の目印があるスキルだけを消す。空になったフォルダーも消す。"""
-    if not path.is_file() or marker not in path.read_text(encoding="utf-8"):
+    if not path.is_file() or marker not in _read_skill(path):
         return False
     path.unlink()
     if not any(path.parent.iterdir()):
@@ -67,7 +72,7 @@ def install(names: list[str] | None = None) -> list[dict]:
     for harness in targets:
         path = _skill_file(harness)
         text = skill_text(harness)
-        current = path.read_text(encoding="utf-8") if path.is_file() else None
+        current = _read_skill(path) if path.is_file() else None
         if current is not None and MARKER not in current:
             raise HarnessError(f"{path} is another kiterecall skill and was not changed")
         if current != text:
@@ -82,7 +87,7 @@ def status() -> dict:
     report = {}
     for harness in ALL.values():
         path = _skill_file(harness)
-        current = path.read_text(encoding="utf-8") if path.is_file() else None
+        current = _read_skill(path) if path.is_file() else None
         report[harness.NAME] = {
             "detected": harness.detect(),
             "skill": str(path),

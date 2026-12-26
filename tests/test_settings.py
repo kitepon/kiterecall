@@ -3,14 +3,14 @@ from pathlib import Path
 
 import pytest
 
-from kiterecall import settings, typesafe
+from kiterecall import platforms, settings, typesafe
 
 
 def test_only_typesafe_settings_are_read_and_old_browser_env_is_ignored(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("KITERECALL_HOME", str(tmp_path / "home"))
     for name in ("TYPESAFE_API_KEY", "TEXT_MODEL", "BU_CDP_URL"):
         monkeypatch.delenv(name, raising=False)
-    with pytest.raises(FileNotFoundError, match="kiterecall install"):
+    with pytest.raises(platforms.BrowserSetupError, match="kiterecall install"):
         settings.load_environment()
     typesafe_env = tmp_path / "typesafe.env"
     typesafe_env.write_text("export TYPESAFE_API_KEY='test'\nTEXT_MODEL=m\nBU_CDP_URL=x\n", encoding="utf-8")
@@ -31,3 +31,20 @@ def test_key_is_not_echoed_in_errors(monkeypatch):
     with pytest.raises(typesafe.TypeSafeError) as caught:
         typesafe._evaluate({}, {})
     assert "secret-key" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ['"/p/my judge.py" --mode x', "'/p/my judge.py' --mode 'x y'", "sh -c 'cat -'", '"a" "b"'],
+)
+def test_quotes_inside_a_command_are_kept(tmp_path: Path, value: str):
+    env_file = tmp_path / "typesafe.env"
+    env_file.write_text(f"TYPESAFE_ANSWER_COMMAND={value}\n", encoding="utf-8")
+    assert settings.check_env_file(env_file)["TYPESAFE_ANSWER_COMMAND"] == value
+
+
+@pytest.mark.parametrize(("value", "read"), [('"k"', "k"), ("'k'", "k"), ('"sh -c \'cat -\'"', "sh -c 'cat -'")])
+def test_one_enclosing_quote_pair_and_bom_are_removed(tmp_path: Path, value: str, read: str):
+    env_file = tmp_path / "typesafe.env"
+    env_file.write_text(f"TYPESAFE_API_KEY={value}\n", encoding="utf-8-sig")
+    assert settings.check_env_file(env_file) == {"TYPESAFE_API_KEY": read}
