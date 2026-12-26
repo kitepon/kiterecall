@@ -186,8 +186,6 @@ Old skill: `harness install` removes a `jev-bookmarks` `SKILL.md` only when it c
 
 ## 9. Verification
 
-Unit: state tables 5 and 7 with a fake relay and fake OS adapter. Live (Linux, then macOS and Windows): `install` including the move on a copy of a real data directory, `open` -> operate with both tools -> `keep`, `uninstall`.
+Unit: state tables 5 and 7 with a fake relay and fake OS adapter; a `kitetab`, `cmd.exe` or `powershell.exe` planted in the current directory is never chosen. Live (Linux, then macOS and Windows): `install` including the move on a copy of a real data directory, `open` -> operate with both tools -> `keep`, `uninstall`.
 
 Verified live on Linux: with the relay killed under a running `kiterecall mcp`, the next `ab` call starts a relay with a new token, `ab` relaunches agent-browser on a blank page, and the MCP server's next tool call succeeds (with new page ids; the earlier tabs are no longer visible to the scope).
-
- Unit: a `kitetab`, `cmd.exe` or `powershell.exe` planted in the current directory is never chosen.
