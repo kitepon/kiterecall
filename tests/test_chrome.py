@@ -80,10 +80,29 @@ def test_relay_starts_detached_on_its_port_or_any_free_one(tmp_path: Path, monke
 
 def test_relay_without_kitetab_says_how_to_install(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("KITERECALL_HOME", str(tmp_path))
-    monkeypatch.setattr(relay.shutil, "which", lambda name: None)
+    monkeypatch.setattr(relay.platforms, "find_program", lambda name: None)
     with pytest.raises(browser.BrowserSetupError, match="npm install -g kitetab"):
         relay.ensure(browser.profile_directory())
     assert relay.stop() is False
+
+
+@pytest.mark.parametrize("content, port", [
+    ('{"url": "ws://127.0.0.1:9301/devtools/browser", "token": "t"}', 9301),
+    ('{"url": "ws://127.0.0.1:nope/x", "token": "t"}', relay.DEFAULT_PORT),
+    ('{"url": 5, "token": "t"}', relay.DEFAULT_PORT),
+    ("{", relay.DEFAULT_PORT),
+])
+def test_relay_start_drops_the_old_endpoint_and_reuses_its_port(tmp_path: Path, monkeypatch, content, port):
+    monkeypatch.setenv("KITERECALL_HOME", str(tmp_path))
+    relay.state_file().parent.mkdir(parents=True)
+    relay.state_file().write_text(content, encoding="utf-8")
+    launched = []
+    monkeypatch.setattr(relay.platforms, "current", lambda: _platform(tmp_path, launched, {}))
+    monkeypatch.setattr(relay, "running", lambda: bool(launched))
+    monkeypatch.setattr(relay, "kitetab", lambda: "/usr/bin/kitetab")
+    monkeypatch.setattr(relay, "_port_free", lambda candidate: True)
+    relay.ensure(browser.profile_directory())
+    assert launched[0][0][-1] == str(port) and not relay.state_file().exists()
 
 
 @pytest.fixture

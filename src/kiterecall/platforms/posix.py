@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import shlex
 import socket
 import socketserver
 import stat
@@ -24,6 +25,18 @@ def host_executable(root: Path) -> Path:
     if not os.access(host, os.X_OK):
         raise RuntimeError("Native Messaging hostの実行ファイルがありません")
     return host
+
+
+def program_suffixes(name: str) -> tuple[str, ...]:
+    return ("",)
+
+
+def split_command(line: str) -> list[str]:
+    return shlex.split(line)
+
+
+def command_line(command: list[str]) -> list[str]:
+    return command
 
 
 def register_host(manifest: Path) -> None:

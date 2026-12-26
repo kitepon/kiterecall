@@ -4,19 +4,33 @@ import os
 import subprocess
 from pathlib import Path
 
-from .posix import ask, host_executable, manifest_dir, prepare_process, register_host, serve, unregister_host
+from .posix import (
+    ask,
+    command_line,
+    host_executable,
+    manifest_dir,
+    prepare_process,
+    program_suffixes,
+    register_host,
+    serve,
+    split_command,
+    unregister_host,
+)
 
 __all__ = [
     "ask",
     "chrome_executable",
+    "command_line",
     "data_dir",
     "host_executable",
     "launch_detached",
     "legacy_data_dir",
     "manifest_dir",
     "prepare_process",
+    "program_suffixes",
     "register_host",
     "serve",
+    "split_command",
     "unregister_host",
 ]
 

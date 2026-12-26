@@ -18,6 +18,15 @@ def test_answer_command_replaces_the_key_and_reports_its_failure(monkeypatch, tm
         typesafe._evaluate({}, {})
 
 
+def test_answer_command_name_is_looked_up_outside_the_project(monkeypatch, tmp_path):
+    (tmp_path / "helper").touch(mode=0o755)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", ".")
+    monkeypatch.setenv("TYPESAFE_ANSWER_COMMAND", "helper --mode jev")
+    with pytest.raises(typesafe.TypeSafeError, match="PATHにありません: helper"):
+        typesafe._evaluate({}, {})
+
+
 def test_entry_choice_asks_for_a_reachable_start_not_only_the_target(monkeypatch):
     asked = {}
 

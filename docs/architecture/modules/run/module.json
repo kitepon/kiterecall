@@ -17,6 +17,10 @@
     {
       "module": "system",
       "port": "OS adapter, data dir, atomic write"
+    },
+    {
+      "module": "system",
+      "port": "find_program, command_line"
     }
   ],
   "source": [
@@ -27,6 +31,7 @@
     "src/kiterecall/phonebook.py",
     "src/kiterecall/settings.py",
     "tests/test_run.py",
+    "tests/test_cli.py",
     "tests/test_phonebook.py",
     "tests/test_typesafe.py",
     "tests/test_settings.py"

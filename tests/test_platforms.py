@@ -1,7 +1,11 @@
+import json
 import os
+import subprocess
+import sys
 
 import pytest
 
+from kiterecall import platforms
 from kiterecall.platforms import linux, macos, windows
 
 OS_CONTRACT = {
@@ -16,6 +20,9 @@ OS_CONTRACT = {
     "launch_detached",
     "serve",
     "ask",
+    "program_suffixes",
+    "split_command",
+    "command_line",
 }
 
 
@@ -33,23 +40,22 @@ def test_linux_launch_uses_the_session_of_the_logged_in_user(monkeypatch):
     monkeypatch.setenv("PATH", "/opt/node/bin")
     monkeypatch.delenv("KITERECALL_HOME", raising=False)
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
-    monkeypatch.setattr(linux.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(linux, "_user_manager_environment", lambda environment: {"DISPLAY"})
+    monkeypatch.setattr(linux, "find_program", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(linux, "_user_manager_environment", lambda systemctl, environment: {"DISPLAY"})
     monkeypatch.setattr(linux.subprocess, "Popen", lambda command, **options: launched.append(command))
-    systemd = ["systemd-run", "--user", "--collect", "--quiet", "--setenv=PATH=/opt/node/bin", "--"]
+    systemd = ["/usr/bin/systemd-run", "--user", "--collect", "--quiet", "--setenv=PATH=/opt/node/bin", "--"]
     linux.launch_detached(["/usr/bin/google-chrome"], window=True)
     assert launched == [[*systemd, "/usr/bin/google-chrome"]]
 
     # 画面が無くても中継は起動する。Chromeは起動できない。
     launched.clear()
-    monkeypatch.setattr(linux, "_user_manager_environment", lambda environment: set())
+    monkeypatch.setattr(linux, "_user_manager_environment", lambda systemctl, environment: set())
     linux.launch_detached(["kitetab", "relay"], window=False)
     assert launched == [[*systemd, "kitetab", "relay"]]
     with pytest.raises(RuntimeError, match="画面のセッション"):
         linux.launch_detached(["/usr/bin/google-chrome"], window=True)
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windowsの起動経路はWindowsの端末で確かめる")
 def test_windows_processes_are_created_outside_the_caller(monkeypatch):
     calls = []
 
@@ -57,14 +63,86 @@ def test_windows_processes_are_created_outside_the_caller(monkeypatch):
         returncode = 0
 
     def run(command, **options):
-        calls.append((options["env"]["KITERECALL_LAUNCH"], "ShowWindow" in command[-1]))
+        calls.append((command, options["env"]))
         return Completed()
 
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    monkeypatch.setenv("TYPESAFE_API_KEY", "secret")
+    monkeypatch.setenv("NoDefaultCurrentDirectoryInExePath", "1")
+    monkeypatch.setattr(windows.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
     monkeypatch.setattr(windows.subprocess, "run", run)
     monkeypatch.setattr(windows.subprocess, "Popen", lambda *args, **options: pytest.fail("直接起動した"))
-    windows.launch_detached([r"C:\Program Files\chrome.exe", "--user-data-dir=C:\\p q"], window=True)
-    windows.launch_detached([r"C:\a b\kitetab.cmd", "relay"], window=False)
-    assert calls == [
-        ('"C:\\Program Files\\chrome.exe" "--user-data-dir=C:\\p q"', False),
-        ('cmd.exe /d /s /c ""C:\\a b\\kitetab.cmd" relay"', True),
+    windows.launch_detached([r"C:\Program Files\chrome.exe", r"--user-data-dir=C:\p q"], window=True)
+    windows.launch_detached([r"C:\a&b\kitetab.cmd", "relay"], window=False)
+    assert [env["KITERECALL_LAUNCH"] for _, env in calls] == [
+        r'"C:\Program Files\chrome.exe" "--user-data-dir=C:\p q"',
+        r'"C:\Windows\System32\cmd.exe" /d /e:on /v:off /s /c ""C:\a&b\kitetab.cmd" relay"',
     ]
+    for command, env in calls:
+        assert command[0] == r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+        assert "EnvironmentVariables=$e" in command[-1] and "CurrentDirectory" in command[-1]
+        assert env["NoDefaultCurrentDirectoryInExePath"] == "1" and "TYPESAFE_API_KEY" not in env
+    assert ["ShowWindow" in command[-1] for command, _ in calls] == [False, True]
+
+
+def test_windows_batch_arguments_cannot_split_or_expand():
+    assert windows.command_line([r"C:\node.exe", "a&b"]) == [r"C:\node.exe", "a&b"]
+    line = windows.command_line([r"C:\n\kitetab.cmd", "plain", r"C:\x&y%PATH%", "d i r\\"])
+    assert line.endswith(r'/s /c "C:\n\kitetab.cmd plain "C:\x&y%%cd:~,%PATH%%cd:~,%" "d i r\\""')
+
+
+@pytest.mark.skipif(os.name != "nt", reason="cmd.exe の読み方はWindowsの端末で確かめる")
+def test_windows_shim_receives_arguments_unchanged(tmp_path):
+    folder = tmp_path / "a&b %PATH%"
+    folder.mkdir()
+    shim = folder / "echo.cmd"
+    shim.write_text(f'@"{sys.executable}" -c "import json,sys; print(json.dumps(sys.argv[1:]))" %*\n')
+    arguments = ["plain", "x&y", "%PATH%", "d i r"]
+    done = subprocess.run(windows.command_line([str(shim), *arguments]), capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == arguments
+
+
+@pytest.mark.parametrize("system", [linux, windows])
+def test_programs_are_never_taken_from_the_current_directory(tmp_path, monkeypatch, system):
+    project, tools = tmp_path / "project", tmp_path / "tools"
+    names = ("kitetab", "kitetab.cmd", "kitetab.exe", "cmd.exe", "powershell.exe")
+    for directory in (project, tools):
+        directory.mkdir()
+    for name in names:
+        (project / name).touch(mode=0o755)
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(platforms, "current", lambda: system)
+    monkeypatch.setenv("PATHEXT", ".exe;.cmd")
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    entries = ["", ".", str(project), f'"{project}"', "relative"]
+    monkeypatch.setenv("PATH", os.pathsep.join(entries))
+    for name in ("kitetab", "cmd.exe", "powershell.exe"):
+        assert platforms.find_program(name) is None
+    assert windows.system32("cmd.exe") == r"C:\Windows\System32\cmd.exe"
+    wanted = tools / ("kitetab.cmd" if system is windows else "kitetab")
+    wanted.touch(mode=0o755)
+    monkeypatch.setenv("PATH", os.pathsep.join([*entries, f'"{tools}"']))
+    assert platforms.find_program("kitetab") == str(wanted)
+
+
+def test_windows_reexec_does_not_import_from_the_current_directory(monkeypatch):
+    calls = []
+
+    def run(command, **options):
+        calls.append((command, os.environ.get("NoDefaultCurrentDirectoryInExePath")))
+        return subprocess.CompletedProcess(command, 0)
+
+    class Flags:
+        utf8_mode = False
+
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    monkeypatch.setattr(windows.sys, "flags", Flags)
+    monkeypatch.setattr(windows.subprocess, "run", run)
+    with pytest.raises(SystemExit):
+        windows.prepare_process()
+    assert calls[0][0][1:3] == ["-P", "-X"] and calls[0][1] == "1"
+
+    Flags.utf8_mode = True
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath")
+    windows.prepare_process()
+    assert os.environ["NoDefaultCurrentDirectoryInExePath"] == "1" and len(calls) == 1

@@ -1,11 +1,12 @@
 import json
 import os
 import re
-import shlex
 import subprocess
 from urllib.parse import urlsplit
 
 import httpx
+
+from . import platforms
 
 
 class TypeSafeError(RuntimeError):
@@ -18,15 +19,27 @@ def _redact(text: str) -> str:
     return text.replace(key, "[TYPESAFE_API_KEY]") if key else text
 
 
+def _answer_command(command: str) -> list[str] | str:
+    system = platforms.current()
+    program, *rest = system.split_command(command)
+    if not os.path.dirname(program) and not os.path.splitdrive(program)[0]:
+        # 名前だけの指定は、作業中のプロジェクトから選ばない。
+        found = platforms.find_program(program)
+        if found is None:
+            raise TypeSafeError(f"TYPESAFE_ANSWER_COMMAND のプログラムがPATHにありません: {program}")
+        program = found
+    return system.command_line([program, *rest])
+
+
 def _evaluate(state: dict, questions: dict) -> dict:
     payload = {"model": "jev-latest", "state": state, "questions": questions}
     command = os.environ.get("TYPESAFE_ANSWER_COMMAND")
     if command:
         # キーを端末に置かない構成。コマンドが要求JSONを標準入力で受け、応答JSONを標準出力へ返す。
         try:
-            args = command if os.name == "nt" else shlex.split(command)  # Windows takes the command line as one string
             done = subprocess.run(
-                args, input=json.dumps(payload), capture_output=True, text=True, timeout=45, check=True
+                _answer_command(command), input=json.dumps(payload), capture_output=True, text=True, timeout=45,
+                check=True,
             )
             return json.loads(done.stdout)["answers"]
         except subprocess.CalledProcessError as exc:

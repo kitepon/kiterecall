@@ -58,7 +58,7 @@ Sent to TypeSafe: goal, candidate title + host/path, observed host/path + title 
 |---|---|---|
 | `open <goal>` | `{status: opened, goal, source: phonebook\|history, selected_url, tab, page{url,title,visible_text<=3000}}` or `{status: no_entry, goal}` | `{status: error, code, message}`, exit 1; a failed navigation closes its tab |
 | `keep <goal> <url>` | `{status: kept, goal, page, useful, usefulness_probability, saved}`; does not close the tab | `PageError`: not http(s), or no tab in scope shows this URL (both sides canonicalized: lowercase host, default port dropped, empty path `/`) |
-| `mcp`, `ab <args...>` | runs `kitetab mcp\|ab --scope kiterecall` with `KITETAB_STATE_FILE` set; stdio passes through; starts the relay when it is down (after a reboot the harness starts MCP first), never Chrome | `BrowserSetupError`: `kitetab` not on PATH, or never installed |
+| `mcp`, `ab <args...>` | runs `kitetab mcp\|ab --scope kiterecall` with `KITETAB_STATE_FILE` set; stdio passes through; starts the relay when it is down (after a reboot the harness starts MCP first), never Chrome. `mcp` takes no arguments of its own (`--help` / `--version` only) | `BrowserSetupError`: `kitetab` not on PATH, or never installed |
 | `install --typesafe-env FILE` | data move, settings, native host, prepare | `BrowserSetupError`, `FileNotFoundError`; rerun is safe |
 | `uninstall` | stops the relay; removes what section 7 lists | idempotent |
 | `list`, `forget <url>`, `status`, `harness install\|status` | as today; `status` adds `relay_running` | as today |
@@ -110,7 +110,7 @@ No state is carried between calls except the Chrome tab and the phonebook.
 | RELAY DOWN | prepare, `kitetab` missing | `BrowserSetupError` |
 | RELAY DOWN | prepare, `mcp`, `ab` | under a lock: start `kitetab relay --user-data-dir chrome-profile --state-file data_dir/relay/endpoint --port <last port, or 9224>`, detached; wait 10 s for the probe |
 | RELAY DOWN | that port is taken | start with `--port 0` instead; running MCP servers follow the new URL from the endpoint file |
-| RELAY DOWN | broken endpoint file | deleted before the start |
+| RELAY DOWN | endpoint file present | its port is remembered (the default when unreadable), then it is deleted before the start, so only the new relay's file is probed |
 | RELAY DOWN | no answer | `BrowserSetupError` |
 | RELAY UP | prepare | unchanged |
 | RELAY UP | Chrome restarts | relay stays up and reconnects on the next client (no Allow prompt: flag-launched Chrome) |
@@ -178,11 +178,11 @@ Old skill: `harness install` removes a `jev-bookmarks` `SKILL.md` only when it c
 
 | Started | How it is resolved |
 |---|---|
-| `kitetab`, `TYPESAFE_ANSWER_COMMAND` given as a bare name | `find_program`: absolute `PATH` entries only (quotes stripped), never the current directory; not found: the usual error. All OSes |
+| `kitetab`, a bare program name at the start of `TYPESAFE_ANSWER_COMMAND`, harness CLIs, and on linux Chrome, `systemd-run`, `systemctl` | `find_program`: absolute `PATH` entries only (quotes stripped), never the current directory, `PATHEXT` on Windows; not found: the usual error. `TYPESAFE_ANSWER_COMMAND` is split by `split_command` (Windows: `CommandLineToArgvW`) before the lookup: `CreateProcess` searches the current directory for a bare name whatever the variable below says |
 | `cmd.exe`, `powershell.exe` | `%SystemRoot%\System32` (`C:\Windows` when `SystemRoot` is not absolute); PowerShell under `WindowsPowerShell\v1.0` |
-| a `.cmd` shim | `command_line`: explicitly through that `cmd.exe`, for the relay start and for `mcp` / `ab` |
-| what the shim and other children start by bare name (`node`) | `NoDefaultCurrentDirectoryInExePath=1` is set for the CLI process and inherited |
-| Python's own re-exec in UTF-8 mode | `-P`, so `-m kiterecall.cli` does not import from the current directory |
+| a `.cmd` / `.bat` shim | `command_line` returns one string that goes explicitly through that `cmd.exe` (elsewhere the list unchanged); arguments with space or `&\|<>()^%!,;=` are quoted and `%` cannot expand. Used for the relay start, `mcp` / `ab` and the answer command |
+| what the shim and other children start by bare name (`node`) | `NoDefaultCurrentDirectoryInExePath=1` is set for every CLI process and inherited. WMI does not inherit: the relay start and Chrome get the environment (without `TYPESAFE_*`) and `System32` as working directory explicitly, and so does the direct-start fallback |
+| Python's own `-m` (UTF-8 re-exec, native host) | `-P`, so nothing is imported from the current directory |
 
 ## 9. Verification
 

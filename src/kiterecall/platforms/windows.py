@@ -1,7 +1,10 @@
 """Windows: Chromeはレジストリに登録したパスからマニフェストを読み、履歴接続は名前付きパイプを使う。"""
 
+import ctypes
 import hashlib
+import ntpath
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -12,6 +15,52 @@ from multiprocessing.connection import Client, Listener
 from pathlib import Path
 
 HOSTS_KEY = r"Software\Google\Chrome\NativeMessagingHosts"
+
+
+def system32(name: str) -> str:
+    """作業フォルダーの同名ファイルを選ばないよう、OSのプログラムは完全なパスで起動する。"""
+    root = os.environ.get("SystemRoot", "")
+    return ntpath.join(root if ntpath.splitdrive(root)[0] else r"C:\Windows", "System32", name)
+
+
+def program_suffixes(name: str) -> tuple[str, ...]:
+    extensions = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD"
+    suffixes = tuple(extension.lower() for extension in extensions.split(";") if extension)
+    return ("",) if name.lower().endswith(suffixes) else suffixes
+
+
+def split_command(line: str) -> list[str]:
+    # shlex はWindowsのパスの区切りを消すので、OSの規則で分ける。
+    split = ctypes.windll.shell32.CommandLineToArgvW
+    split.restype = ctypes.POINTER(ctypes.c_wchar_p)
+    split.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_int)]
+    count = ctypes.c_int()
+    values = split(line.strip(), ctypes.byref(count))
+    if not values:
+        raise ctypes.WinError()
+    try:
+        return values[: count.value]
+    finally:
+        local_free = ctypes.windll.kernel32.LocalFree
+        local_free.argtypes = [ctypes.c_void_p]
+        local_free(values)
+
+
+def _batch_argument(value: str) -> str:
+    """``cmd.exe`` が区切りや展開と読まない形にする。"""
+    if value and not set(value) & set(' \t&|<>()^"%!,;='):
+        return value
+    # 引用符の直前と末尾の \ は倍にする。%cd:~,% は空に展開され、直前の % が文字のまま残る。
+    value = re.sub(r'(\\*)("|$)', lambda found: found[1] * 2 + found[2] * 2, value)
+    return '"' + value.replace("%", "%%cd:~,%") + '"'
+
+
+def command_line(command: list[str]) -> list[str] | str:
+    if not command[0].lower().endswith((".cmd", ".bat")):
+        return command
+    # npmの kitetab は .cmd。/s で外側の引用符だけを外させる。
+    line = " ".join(_batch_argument(value) for value in command)
+    return f'"{system32("cmd.exe")}" /d /e:on /v:off /s /c "{line}"'
 
 
 def data_dir() -> Path:
@@ -55,9 +104,12 @@ def unregister_host(name: str, only_inside: list[Path] | None = None) -> None:
 
 
 def prepare_process() -> None:
+    # cmd.exe と子プロセスが、作業中のフォルダーからプログラムを選ばないようにする。
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     # 既定の文字コード（cp932）ではなくUTF-8で動かし、ハーネスへ返すJSONや読み書きするファイルをUTF-8にそろえる。
     if not sys.flags.utf8_mode:
-        completed = subprocess.run([sys.executable, "-X", "utf8", "-m", "kiterecall.cli", *sys.argv[1:]])
+        # -P: -m が作業中のフォルダーから読み込まないようにする。
+        completed = subprocess.run([sys.executable, "-P", "-X", "utf8", "-m", "kiterecall.cli", *sys.argv[1:]])
         sys.exit(completed.returncode)
 
 
@@ -72,26 +124,34 @@ def chrome_executable() -> Path:
     raise RuntimeError("Google Chromeがありません。公式インストーラーで導入してください")
 
 
-def _command_line(command: list[str]) -> str:
-    line = subprocess.list2cmdline(command)
-    if command[0].lower().endswith((".cmd", ".bat")):
-        # npmの kitetab は .cmd。/s で外側の引用符だけを外させ、空白を含む道を保つ。
-        return f'cmd.exe /d /s /c "{line}"'
-    return line
+def _child_environment() -> dict[str, str]:
+    """長く動くChromeと中継へ渡す環境。TypeSafeのキーは渡さない。"""
+    environment = {name: value for name, value in os.environ.items() if not name.upper().startswith("TYPESAFE_")}
+    if home := os.environ.get("KITERECALL_HOME"):
+        environment["KITERECALL_HOME"] = os.path.abspath(home)
+    return environment
 
 
 def _launch_with_wmi(command: list[str], window: bool) -> bool:
+    line = command_line(command)
+    # WMIが作るプロセスは呼び出し元の環境を引き継がないので、明示して渡す。
+    hidden = "" if window else "ShowWindow=[uint16]0;"
     script = (
-        "$a=@{CommandLine=$env:KITERECALL_LAUNCH};"
-        + ("" if window else
-           "$a.ProcessStartupInformation=New-CimInstance -ClassName Win32_ProcessStartup "
-           "-Property @{ShowWindow=[uint16]0} -ClientOnly;")
-        + "$r=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments $a; exit $r.ReturnValue"
+        "$e=[string[]](Get-ChildItem Env: | Where-Object Name -ne 'KITERECALL_LAUNCH' "
+        "| ForEach-Object { $_.Name + '=' + $_.Value });"
+        "$s=New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly "
+        f"-Property @{{{hidden}EnvironmentVariables=$e}};"
+        "$a=@{CommandLine=$env:KITERECALL_LAUNCH;CurrentDirectory=$env:KITERECALL_CWD;ProcessStartupInformation=$s};"
+        "$r=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments $a; exit $r.ReturnValue"
     )
     try:
         completed = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-            env={**os.environ, "KITERECALL_LAUNCH": _command_line(command)},
+            [system32(r"WindowsPowerShell\v1.0\powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", script],
+            env={
+                **_child_environment(),
+                "KITERECALL_LAUNCH": line if isinstance(line, str) else subprocess.list2cmdline(line),
+                "KITERECALL_CWD": system32(""),
+            },
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=30,
@@ -114,7 +174,9 @@ def launch_detached(command: list[str], window: bool) -> None:
     for flags in (detached | subprocess.CREATE_BREAKAWAY_FROM_JOB, detached):
         try:
             subprocess.Popen(
-                command,
+                command_line(command),
+                cwd=system32(""),
+                env=_child_environment(),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

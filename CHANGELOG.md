@@ -7,6 +7,9 @@
 - `jev-ultrafast` と `browser-harness` への依存を外し、[KiteTab](https://github.com/kitepon/kitetab) の中継を使う。Node.js 22以上が要る。
 - `install` が以前の専用プロファイルを引き継ぐ。プロジェクトの `jev-bookmark/` は `kiterecall/` へ移る。`--browser-env` は廃止。
 - `uninstall` を足した。
+- `--version` を足した。`mcp` は引数を受け付けない。
+- 中継のトークンは起動のたびに新しくなる。動いている `mcp` の登録は、中継を起動し直してもそのまま使える。
+- 作業中のフォルダーに置かれた同名のプログラムを起動しない（Windowsの `kitetab`・`cmd.exe`・PowerShell・`node` など）。
 - 拡張の処理を `history.js` に改名した。引き継いだプロファイルでは、Chromeが古い処理を使い続けて接続できなかった。
 - 履歴拡張を、端末共通データへのコピーではなくチェックアウトの `extension/` から読み込む。拡張IDは変わらない。チェックアウトはそのまま残しておく必要がある。以前のコピー（データフォルダーの `extension/`）は使わずに残る。
 - `status` の `extension_files_installed` を削除した。`extension_directory` はチェックアウト内のパスになる。

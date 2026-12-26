@@ -1,7 +1,8 @@
 """Grok Build: ユーザーのスキルは ~/.grok/skills から読む。"""
 
-import shutil
 from pathlib import Path
+
+from ..platforms import find_program
 
 NAME = "grok"
 NOTES = """## Grok Buildでの実行
@@ -11,7 +12,7 @@ NOTES = """## Grok Buildでの実行
 
 
 def detect() -> bool:
-    return shutil.which("grok") is not None or (Path.home() / ".grok").is_dir()
+    return find_program("grok") is not None or (Path.home() / ".grok").is_dir()
 
 
 def skill_dir() -> Path:

@@ -13,8 +13,12 @@
 - ``launch_detached(command, window)``: 呼び出し元が終わっても残るプロセスを起動する。``window`` は画面を持つか
 - ``serve(data_dir, answer, pump)``: 同じユーザー専用の接続を開き、``pump()`` が戻るまで ``answer`` で答える
 - ``ask(data_dir, request)``: その接続へ要求を一つ送り、応答を返す。失敗は ``ConnectionError`` か ``TimeoutError``
+- ``program_suffixes(name)``: ``find_program`` が名前の後ろに試す拡張子
+- ``split_command(line)``: コマンドの1行を引数に分ける
+- ``command_line(command)``: ``subprocess`` へ渡して起動する形（``list[str]``。Windowsの ``.cmd`` は ``str``）
 """
 
+import os
 import sys
 from types import ModuleType
 
@@ -33,3 +37,18 @@ def current() -> ModuleType:
 
         return linux
     raise RuntimeError(f"未対応のOSです: {sys.platform}")
+
+
+def find_program(name: str) -> str | None:
+    """``PATH`` の絶対パスの項目だけから探す。実行中のプロジェクトに置かれた同名のファイルは選ばない。"""
+    here = os.path.normcase(os.path.realpath(os.getcwd()))
+    suffixes = current().program_suffixes(name)
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        entry = entry.strip('"')
+        if not os.path.isabs(entry) or os.path.normcase(os.path.realpath(entry)) == here:
+            continue
+        for suffix in suffixes:
+            candidate = os.path.join(entry, name + suffix)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+    return None

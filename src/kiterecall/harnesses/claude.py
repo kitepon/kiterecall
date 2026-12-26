@@ -1,7 +1,8 @@
 """Claude Code: ユーザーのスキルは ~/.claude/skills から読む。"""
 
-import shutil
 from pathlib import Path
+
+from ..platforms import find_program
 
 NAME = "claude"
 NOTES = """## Claude Codeでの実行
@@ -11,7 +12,7 @@ NOTES = """## Claude Codeでの実行
 
 
 def detect() -> bool:
-    return shutil.which("claude") is not None or (Path.home() / ".claude").is_dir()
+    return find_program("claude") is not None or (Path.home() / ".claude").is_dir()
 
 
 def skill_dir() -> Path:

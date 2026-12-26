@@ -1,7 +1,8 @@
 """Cursor（エディターとcursor-agent）: ユーザーのスキルは ~/.cursor/skills から読む。"""
 
-import shutil
 from pathlib import Path
+
+from ..platforms import find_program
 
 NAME = "cursor"
 NOTES = """## Cursorでの実行
@@ -12,7 +13,7 @@ NOTES = """## Cursorでの実行
 
 
 def detect() -> bool:
-    return shutil.which("cursor-agent") is not None or (Path.home() / ".cursor").is_dir()
+    return find_program("cursor-agent") is not None or (Path.home() / ".cursor").is_dir()
 
 
 def skill_dir() -> Path:
