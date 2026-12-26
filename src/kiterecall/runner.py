@@ -1,0 +1,66 @@
+from . import history_bridge, phonebook, tab, typesafe
+
+
+def _phonebook_candidates(goal: str) -> list[dict]:
+    records = phonebook.read()
+    needle = goal.casefold()
+    records.sort(
+        key=lambda item: (
+            item["goal"].casefold() == needle,
+            needle in item["goal"].casefold() or item["goal"].casefold() in needle,
+            item.get("useful_at", ""),
+        ),
+        reverse=True,
+    )
+    return records[:80]
+
+
+def _goal(goal: str) -> str:
+    goal = goal.strip()
+    if not goal:
+        raise tab.PageError("目的を入力してください")
+    return goal
+
+
+def _page_result(page: dict) -> dict:
+    return {
+        "url": page["url"],
+        "title": page.get("title", ""),
+        "visible_text": page.get("text", "")[:3000],
+    }
+
+
+def open_entry(goal: str) -> dict:
+    goal = _goal(goal)
+    source = "phonebook"
+    selected = typesafe.choose(goal, _phonebook_candidates(goal))
+    if selected is None:
+        source = "history"
+        selected = typesafe.choose(goal, history_bridge.search(goal))
+    if selected is None:
+        return {"status": "no_entry", "goal": goal}
+    target, page = tab.open_page(selected["url"])
+    return {
+        "status": "opened",
+        "goal": goal,
+        "source": source,
+        "selected_url": selected["url"],
+        "tab": target,
+        "page": _page_result(page),
+    }
+
+
+def keep(goal: str, url: str) -> dict:
+    goal = _goal(goal)
+    page = tab.find_page(url)
+    useful, probability = typesafe.usefulness(goal, page)
+    if useful:
+        phonebook.remember(goal, page["url"], page["title"])
+    return {
+        "status": "kept",
+        "goal": goal,
+        "page": _page_result(page),
+        "useful": useful,
+        "usefulness_probability": probability,
+        "saved": useful,
+    }

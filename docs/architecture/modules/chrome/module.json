@@ -1,0 +1,28 @@
+{
+  "title": "chrome: dedicated Chrome, relay, tabs and history connection",
+  "owner": "kitepon",
+  "scope": "Dedicated Chrome profile, KiteTab relay lifecycle, scope tabs, history extension, Native Messaging host and its registration, one-time data move.",
+  "provides": [
+    "prepare, status, register, relay, move_data_dir, search, open_page, find_page"
+  ],
+  "uses": [
+    {
+      "module": "system",
+      "port": "OS adapter, data dir, atomic write"
+    }
+  ],
+  "source": [
+    "src/kiterecall/browser.py",
+    "src/kiterecall/relay.py",
+    "src/kiterecall/tab.py",
+    "src/kiterecall/migrate.py",
+    "src/kiterecall/install.py",
+    "src/kiterecall/native_host.py",
+    "src/kiterecall/history_bridge.py",
+    "extension/",
+    "bin/",
+    "tests/extension.test.mjs",
+    "tests/test_chrome.py",
+    "tests/test_bridge.py"
+  ]
+}

@@ -1,0 +1,112 @@
+"""KiteTab中継。公開の入口（``kitetab relay``、接続先ファイル、CDPの口）だけを使う。"""
+
+import json
+import os
+import shutil
+import socket
+import time
+
+import websockets
+from filelock import FileLock
+from websockets.sync.client import connect
+
+from . import platforms
+from .install import BrowserSetupError
+from .paths import data_dir
+
+DEFAULT_PORT = 9224  # 普段使うChrome向けのKiteTab（9223）と分ける
+START_SECONDS = 10
+
+
+def state_file():
+    return data_dir() / "relay" / "endpoint"
+
+
+def read_state() -> dict | None:
+    try:
+        state = json.loads(state_file().read_text(encoding="utf-8"))
+        return state if state["url"] and state["token"] else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def open_socket(state: dict, path: str):
+    return connect(
+        f"{state['url']}/{path}",
+        additional_headers={"Authorization": f"Bearer {state['token']}"},
+        proxy=None,
+        open_timeout=10,
+        close_timeout=2,
+        max_size=None,
+    )
+
+
+def _control(state: dict | None, verb: str) -> bool:
+    """タブにもChromeにも触らない入口。応答したのがこの端末の中継ならTrue。"""
+    if state is None:
+        return False
+    try:
+        with open_socket(state, f"_probe/{verb}") as connection:
+            connection.recv(timeout=5)
+    except websockets.ConnectionClosedOK:
+        return True
+    except (OSError, TimeoutError, websockets.WebSocketException):
+        return False
+    return True
+
+
+def running() -> bool:
+    return _control(read_state(), "close")
+
+
+def kitetab() -> str:
+    executable = shutil.which("kitetab")
+    if not executable:
+        raise BrowserSetupError("kitetab がありません。Node.js 22以上で npm install -g kitetab を実行してください")
+    return executable
+
+
+def _port_free(port: int) -> bool:
+    with socket.socket() as probe:
+        if os.name != "nt":
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
+def ensure(profile) -> None:
+    """中継が応答しなければ、呼び出し元から切り離して起動する。Chromeは起動しない。"""
+    if running():
+        return
+    directory = state_file().parent
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with FileLock(directory / "start.lock", timeout=30, mode=0o600):
+        if running():
+            return
+        executable = kitetab()
+        state = read_state()
+        if state is None:
+            state_file().unlink(missing_ok=True)  # 壊れた接続先ファイルがあると中継が起動できない
+        port = int(state["url"].split("/")[2].rsplit(":", 1)[1]) if state else DEFAULT_PORT
+        if not _port_free(port):
+            port = 0  # 長く動いているMCPサーバーは、起動し直すまで古い接続先を持つ
+        command = [executable, "relay", "--user-data-dir", str(profile), "--state-file", str(state_file())]
+        try:
+            platforms.current().launch_detached([*command, "--port", str(port)], window=False)
+        except (OSError, RuntimeError) as exc:
+            raise BrowserSetupError(f"KiteTab中継を起動できませんでした: {exc}") from exc
+        deadline = time.monotonic() + START_SECONDS
+        while not running():
+            if time.monotonic() > deadline:
+                by_hand = " ".join(command)
+                raise BrowserSetupError(f"KiteTab中継が応答しません。{by_hand} を直接実行して確認してください")
+            time.sleep(0.2)
+
+
+def stop() -> bool:
+    stopped = _control(read_state(), "shutdown")
+    shutil.rmtree(state_file().parent, ignore_errors=True)
+    return stopped

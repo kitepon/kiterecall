@@ -1,0 +1,34 @@
+{
+  "title": "run: CLI, open and keep",
+  "owner": "kitepon",
+  "scope": "CLI commands, open (phonebook, history, open) and keep (read, judge, save), TypeSafe client, phonebook, settings.",
+  "provides": [
+    "kiterecall CLI"
+  ],
+  "uses": [
+    {
+      "module": "chrome",
+      "port": "prepare, status, register, relay, move_data_dir, search, open_page, find_page"
+    },
+    {
+      "module": "harness-skill",
+      "port": "install, status, uninstall"
+    },
+    {
+      "module": "system",
+      "port": "OS adapter, data dir, atomic write"
+    }
+  ],
+  "source": [
+    "src/kiterecall/__init__.py",
+    "src/kiterecall/cli.py",
+    "src/kiterecall/runner.py",
+    "src/kiterecall/typesafe.py",
+    "src/kiterecall/phonebook.py",
+    "src/kiterecall/settings.py",
+    "tests/test_run.py",
+    "tests/test_phonebook.py",
+    "tests/test_typesafe.py",
+    "tests/test_settings.py"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "title": "harness-skill: skill files for AI harnesses",
+  "owner": "kitepon",
+  "scope": "Installs and reports the kiterecall skill in each AI harness.",
+  "provides": [
+    "install, status, uninstall"
+  ],
+  "uses": [
+    {
+      "module": "system",
+      "port": "OS adapter, data dir, atomic write"
+    }
+  ],
+  "source": [
+    "src/kiterecall/harnesses/",
+    "tests/test_harnesses.py"
+  ]
+}
