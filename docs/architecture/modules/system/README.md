@@ -13,3 +13,5 @@ graph LR
 - `data_dir()` is overridden by `KITERECALL_HOME`.
 - `launch_detached` starts a process that outlives the caller.
 - Local IPC is reachable by the same user only.
+- `find_program(name)` returns an absolute path from `PATH`, never from the current directory, or `None`.
+- `command_line(command)` returns what `subprocess` must be given to start it (Windows: a `.cmd` through the System32 `cmd.exe`).
