@@ -108,10 +108,13 @@ No state is carried between calls except the Chrome tab and the phonebook.
 | open: OPEN | still a browser error page, or still `about:blank`, at the end | the new tab is closed; `PageError` saying which |
 | open: OPEN | navigation error | the new tab is closed; `PageError` |
 | keep: FIND | no tab with that URL | `PageError`; nothing saved |
+| keep: FIND | the page does not answer reading in 30 s while Chrome itself still answers (script stuck or dialog open) | `PageError`: did not answer within 30 s (script stuck or dialog open), close any dialog or reload the tab and rerun; nothing saved |
+| keep: FIND | Chrome answers the read with an error, or with an unreadable result (exception or unexpected value) | `PageError`: may still be loading, wait or reload the tab and rerun (never claims a stuck script or 30 s wait); nothing saved |
 | keep: JUDGE | p >= 0.75 / below | SAVE / END saved:false |
 | keep: JUDGE, SAVE | TypeSafe / lock / I/O error | error; old phonebook intact; tab stays, rerun |
-| open: OPEN, keep: FIND | Chrome cannot be reached before any reply: the relay closes with a reason, or no answer in 30 s | `PageError`: the cause and the next step when known (open Chrome, turn on chrome://inspect/#remote-debugging, click Allow, macOS Privacy & Security), else the relay's reason; nothing saved |
-| open: OPEN, keep: FIND | after a reply from Chrome, the connection is lost (the relay closes for any reason, or answers `upstream closed`), or a command other than the navigation and the page reading of `open` gets no answer in 30 s | `PageError`: the connection was lost or Chrome stopped answering; check that Chrome is open and run again (never the Allow prompt); nothing saved. `open` tries to close its new tab (at most 2 s); if Chrome is still running, the tab may remain |
+| open: OPEN, keep: FIND | Chrome cannot be reached before any reply: the relay closes with a reason | `PageError`: the cause and the next step when known (open Chrome, turn on chrome://inspect/#remote-debugging, click Allow, macOS Privacy & Security), else the relay's reason with check-Chrome-and-rerun; nothing saved |
+| open: OPEN, keep: FIND | Chrome sends no reply before the timeout | `PageError`: Chrome did not answer (click Allow if shown, or restart Chrome, then rerun); nothing saved |
+| open: OPEN, keep: FIND | after a reply from Chrome, the connection is lost (the relay closes for any reason, or answers `upstream closed`), or a command other than `open`'s navigation and page reading and `keep`'s page reading gets no answer in 30 s (after a `keep` read without an answer, this is the detach) | `PageError`: the connection was lost or Chrome stopped answering; check that Chrome is open and run again (never the Allow prompt); nothing saved. `open` tries to close its new tab (at most 2 s); if Chrome is still running, the tab may remain |
 | any | killed | the tab may remain; visible to the scope, closed by the agent tool |
 
 ### 5.2 Shared relay (probed on every call, never stored)

@@ -83,7 +83,10 @@ class _Cdp:
             if reply.get("id") != request_id:
                 continue
             if error := reply.get("error"):
-                raise PageError(f"{method}: {error.get('message')}")
+                raise PageError(
+                    f"The operation in Chrome failed ({method}: {error.get('message')})."
+                    " Run the command again. For keep, the tab must still be open in Chrome."
+                )
             return reply.get("result", {})
 
     def _close_alert(self, event: dict) -> None:
@@ -116,19 +119,25 @@ def _why_no_chrome(exc: Exception, answered: bool = False) -> str:
             f"Cannot read Chrome's data ({reason.split()[0]}). On macOS, allow the app that runs kiterecall"
             " in System Settings > Privacy & Security."
         )
-    if isinstance(exc, TimeoutError) or reason == "upstream closed" or reason.endswith(": 403"):
+    if isinstance(exc, TimeoutError):
+        return (
+            'Google Chrome did not answer. If Chrome is showing the "Allow remote debugging?" prompt, click Allow;'
+            " if Chrome is not responding, restart it; then run the command again."
+        )
+    if reason == "upstream closed" or reason.endswith(": 403"):
         return (
             'Google Chrome did not allow the connection. Check Chrome for the "Allow remote debugging?" prompt'
             f" and click Allow, and confirm that remote debugging is enabled at {setting}."
         )
-    return f"Cannot connect to Chrome: {reason or exc}"
+    detail = reason.removeprefix("upstream error: ") or str(exc)
+    return f"Cannot connect to Google Chrome ({detail}). Check that Google Chrome is open and run the command again."
 
 
 @contextmanager
 def _browser():
     state = relay.read_state()
     if state is None:
-        raise PageError("No KiteTab relay endpoint")
+        raise PageError("Cannot find the KiteTab relay. Run the command again; KiteRecall starts the relay if needed.")
     cdp = None
     try:
         # "ab-" は kitetab の ab と mcp --scope が使う区画で、切断してもタブが残る。
@@ -143,14 +152,25 @@ def _attach(cdp: _Cdp, target: str) -> str:
     return cdp("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
 
 
+_UNREADABLE = (
+    "Cannot read the page. It may still be loading: wait for it to finish or reload the tab in Chrome, then run the"
+    " command again. If this keeps happening, KiteRecall cannot save this page."
+)
+
+
 def _read(cdp: _Cdp, session: str, timeout: float = 30) -> tuple[dict, str]:
     try:
         reply = cdp("Runtime.evaluate", {"expression": _READ, "returnByValue": True}, session, timeout)
     except TimeoutError as exc:
-        raise PageError("Cannot read the page") from exc
+        raise PageError(
+            f"Cannot read the page: it did not answer within {int(timeout)} s (its script may be stuck, or a dialog may"
+            " be open). Close any dialog or reload the tab in Chrome, then run the command again."
+        ) from exc
+    except PageError as exc:
+        raise PageError(_UNREADABLE) from exc
     value = reply.get("result", {}).get("value")
     if "exceptionDetails" in reply or not (isinstance(value, list) and len(value) == 4 and isinstance(value[0], str)):
-        raise PageError("Cannot read the page")
+        raise PageError(_UNREADABLE)
     url, title, text, ready = value
     # 値はページ側のスクリプトしだい。電話帳に書ける文字列にそろえる（切れた絵文字は ? になる）。
     title, text = (
@@ -224,7 +244,11 @@ def find_page(url: str) -> dict:
             try:
                 page, _ = _read(cdp, session)
             finally:
-                cdp("Target.detachFromTarget", {"sessionId": session})
+                # 断られた後始末で、読めた結果や元の理由を隠さない。切断と無応答は _browser へ届ける。
+                with suppress(PageError):
+                    cdp("Target.detachFromTarget", {"sessionId": session})
             if canonical(page["url"]) == wanted:
                 return page
-    raise PageError(f"No tab shows this URL (scope {scope()}): {wanted}")
+    raise PageError(
+        f"No tab shows this URL (scope {scope()}): {wanted}. Use the tab's current URL, or open the page again."
+    )
