@@ -92,6 +92,28 @@ class _Cdp:
             self._send("Page.handleJavaScriptDialog", {"accept": False}, self.alert_session)
 
 
+def _why_no_chrome(exc: Exception) -> str:
+    """中継が閉じた理由と返事の時間切れを、利用者が次にすることの分かる文にする。"""
+    received = exc.rcvd if isinstance(exc, websockets.ConnectionClosed) else None
+    reason = received.reason if received else ""
+    setting = "chrome://inspect/#remote-debugging"
+    if reason.startswith("ENOENT DevToolsActivePort"):
+        return f"Remote debugging is off. Open Google Chrome, turn it on at {setting}, then click Allow when asked."
+    if "ECONNREFUSED" in reason:
+        return f"Google Chrome is not running. Open it and confirm that remote debugging is enabled at {setting}."
+    if reason.startswith(("EPERM ", "EACCES ")):
+        return (
+            f"Cannot read Chrome's data ({reason.split()[0]}). On macOS, allow the app that runs kiterecall"
+            " in System Settings > Privacy & Security."
+        )
+    if isinstance(exc, TimeoutError) or reason == "upstream closed" or reason.endswith(": 403"):
+        return (
+            'Google Chrome did not allow the connection. Check Chrome for the "Allow remote debugging?" prompt'
+            f" and click Allow, and confirm that remote debugging is enabled at {setting}."
+        )
+    return f"Cannot connect to Chrome: {reason or exc}"
+
+
 @contextmanager
 def _browser():
     state = relay.read_state()
@@ -102,7 +124,7 @@ def _browser():
         with relay.open_socket(state, f"ab-{scope()}") as connection:
             yield _Cdp(connection)
     except (OSError, TimeoutError, ValueError, websockets.WebSocketException) as exc:
-        raise PageError(f"Cannot connect to Chrome: {exc}") from exc
+        raise PageError(_why_no_chrome(exc)) from exc
 
 
 def _attach(cdp: _Cdp, target: str) -> str:
