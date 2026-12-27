@@ -108,7 +108,7 @@ No state is carried between calls except the Chrome tab and the phonebook.
 | open: OPEN | still a browser error page, or still `about:blank`, at the end | the new tab is closed; `PageError` saying which |
 | open: OPEN | navigation error | the new tab is closed; `PageError` |
 | keep: FIND | no tab with that URL | `PageError`; nothing saved |
-| keep: FIND | the page does not answer reading in 30 s while Chrome itself still answers (script stuck or dialog open) | `PageError`: did not answer within 30 s (script stuck or dialog open), close any dialog or reload the tab and rerun; nothing saved |
+| keep: FIND | the page does not answer reading in 30 s while Chrome itself still answers (script stuck or dialog open) | `PageError`: did not answer within 30 s (script stuck or dialog open), close any dialog and rerun, or close its tab and open the page again with KiteRecall; nothing saved |
 | keep: FIND | Chrome answers the read with an error, or with an unreadable result (exception or unexpected value) | `PageError`: may still be loading, wait or reload the tab and rerun (never claims a stuck script or 30 s wait); nothing saved |
 | keep: JUDGE | p >= 0.75 / below | SAVE / END saved:false |
 | keep: JUDGE, SAVE | TypeSafe / lock / I/O error | error; old phonebook intact; tab stays, rerun |
