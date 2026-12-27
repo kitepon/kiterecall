@@ -13,7 +13,7 @@ graph LR
 
 - `relay.ensure()` returns only when a relay that proves the `proofKey` answers, else `BrowserSetupError`. It never starts Chrome and nothing here stops the shared relay.
 - `canonical(url)` is the one URL form compared by `keep` and `forget`.
-- `open_page(url)` returns a background tab of the scope, or `PageError` with no tab left. `find_page(url)` reads the scope's tab showing that URL, or `PageError`.
+- `open_page(url)` returns a background tab of the scope, or `PageError` with no tab left (a lost connection may leave it). `find_page(url)` reads the scope's tab showing that URL, or `PageError`.
 - `search(goal)` returns at most 80 history candidates of one profile, `[]` when there is no history yet, or raises `HistoryError`. It never writes into the Chrome profile.
 
 State tables: [docs/design.md](../../../design.md) 5.

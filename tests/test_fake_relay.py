@@ -46,6 +46,7 @@ class FakeRelay:
         self.navigate_seconds = 0.0  # サイトが答えるまでの時間
         self.refusal: str | None = None  # Chromeへつなげない時に中継が閉じる理由
         self.silent = False  # 利用者が許可の確認に答えていない
+        self.lost: tuple[str, str | None] | None = None  # (この命令で, 中継が閉じる理由 / "error" / 返事なし)
 
     def handle(self, connection):
         if connection.request.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -62,6 +63,13 @@ class FakeRelay:
         for raw in connection:
             message = json.loads(raw)
             session = message.get("sessionId")
+            if self.lost and message["method"] == self.lost[0]:
+                how = self.lost[1]
+                if how == "error":
+                    connection.send(json.dumps({"id": message["id"], "error": {"message": "upstream closed"}}))
+                elif how:
+                    return connection.close(1011, how)
+                continue
             if message["method"] == "Runtime.evaluate" and self.dialog:
                 held = message
                 if self.dialog != "hung":
@@ -145,6 +153,37 @@ def test_a_chrome_that_cannot_be_reached_says_what_to_do(fake: FakeRelay, monkey
     message = str(caught.value)
     assert said in message
     assert "1011" not in message and "upstream" not in message
+
+
+@pytest.mark.parametrize("use", [tab.open_page, tab.find_page])
+@pytest.mark.parametrize(
+    ("method", "how"),
+    [
+        ("Target.attachToTarget", "upstream closed"),
+        ("Target.attachToTarget", "upstream error: read ECONNRESET"),
+        ("Target.attachToTarget", None),
+        ("Target.attachToTarget", "error"),
+        ("Runtime.evaluate", "error"),  # 接続は閉じないまま、読取への返事だけが来る
+    ],
+)
+def test_a_chrome_lost_after_it_answered_is_not_the_allow_prompt(fake: FakeRelay, monkeypatch, use, method, how):
+    fake.tabs["T1"] = "https://example.com/"
+    fake.lost = (method, how)
+    monkeypatch.setattr(tab._Cdp.__call__, "__defaults__", (None, None, 0.2))
+    with pytest.raises(tab.PageError) as caught:
+        use("https://example.com")
+    message = str(caught.value)
+    assert message.startswith("Lost the connection to Google Chrome")
+    assert "Allow" not in message and "1011" not in message and "upstream" not in message
+
+
+@pytest.mark.parametrize(
+    ("use", "method"), [(tab.open_page, "Target.createTarget"), (tab.find_page, "Target.getTargets")]
+)
+def test_an_upstream_closed_first_answer_is_the_allow_prompt(fake: FakeRelay, use, method):
+    fake.lost = (method, "error")
+    with pytest.raises(tab.PageError, match='"Allow remote debugging\\?"'):
+        use("https://example.com")
 
 
 @pytest.mark.parametrize(
