@@ -47,6 +47,8 @@ class FakeRelay:
         self.refusal: str | None = None  # Chromeへつなげない時に中継が閉じる理由
         self.silent = False  # 利用者が許可の確認に答えていない
         self.lost: tuple[str, str | None] | None = None  # (この命令で, 中継が閉じる理由 / "error" / 返事なし)
+        self.hung: set[str] = set()  # 返事をしない命令
+        self.failed: set[str] = set()  # CDPのエラーを返す命令
 
     def handle(self, connection):
         if connection.request.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -69,6 +71,11 @@ class FakeRelay:
                     connection.send(json.dumps({"id": message["id"], "error": {"message": "upstream closed"}}))
                 elif how:
                     return connection.close(1011, how)
+                continue
+            if message["method"] in self.hung:
+                continue
+            if message["method"] in self.failed:
+                connection.send(json.dumps({"id": message["id"], "error": {"message": "No target with given id"}}))
                 continue
             if message["method"] == "Runtime.evaluate" and self.dialog:
                 held = message
@@ -138,10 +145,15 @@ def test_open_and_find_a_tab_through_the_relay(fake: FakeRelay):
         ("ENOENT DevToolsActivePort: open Chrome, go to chrome://inspect/#remote-debugging and turn remote", "is off"),
         ("upstream error: Unexpected server response: 403", '"Allow remote debugging?"'),
         ("upstream closed", '"Allow remote debugging?"'),
-        (None, '"Allow remote debugging?"'),  # 答えないまま時間切れ
+        (None, "Google Chrome did not answer."),  # 答えないまま時間切れ
         ("EPERM reading DevToolsActivePort: allow this node to access Chrome's data (macOS privacy sett", "Privacy &"),
         ("EACCES reading DevToolsActivePort: allow this node to access Chrome's data (macOS privacy set", "(EACCES)"),
-        ("Chrome restarted", "Cannot connect to Chrome: Chrome restarted"),
+        (
+            "upstream error: write EPIPE",
+            "Cannot connect to Google Chrome (write EPIPE). Check that Google Chrome is open and run the command"
+            " again.",
+        ),
+        ("Chrome restarted", "Cannot connect to Google Chrome (Chrome restarted)."),
     ],
 )
 @pytest.mark.parametrize("use", [tab.open_page, tab.find_page])
@@ -153,6 +165,63 @@ def test_a_chrome_that_cannot_be_reached_says_what_to_do(fake: FakeRelay, monkey
     message = str(caught.value)
     assert said in message
     assert "1011" not in message and "upstream" not in message
+
+
+@pytest.mark.parametrize("use", [tab.open_page, tab.find_page])
+def test_silence_before_any_reply_names_the_prompt_and_a_restart(fake: FakeRelay, monkeypatch, use):
+    fake.silent = True
+    monkeypatch.setattr(tab._Cdp.__call__, "__defaults__", (None, None, 0.2))
+    with pytest.raises(tab.PageError) as caught:
+        use("https://example.com")
+    message = str(caught.value)
+    assert message.startswith("Google Chrome did not answer.")
+    assert '"Allow remote debugging?"' in message and "restart it" in message
+    assert "30 s" not in message and "did not allow" not in message
+
+
+def _found(fake: FakeRelay, monkeypatch) -> str:
+    """答えないタブやChromeに対する find_page の失敗の文。"""
+    fake.tabs["T1"] = "https://example.com/"
+    monkeypatch.setattr(tab._Cdp.__call__, "__defaults__", (None, None, 0.2))
+    monkeypatch.setattr(tab._read, "__defaults__", (1,))
+    with pytest.raises(tab.PageError) as caught:
+        tab.find_page("https://example.com")
+    return str(caught.value)
+
+
+def test_a_page_that_does_not_answer_the_read_names_the_stuck_script(fake: FakeRelay, monkeypatch):
+    fake.hung = {"Runtime.evaluate"}
+    message = _found(fake, monkeypatch)
+    assert message.startswith("Cannot read the page: it did not answer within 1 s")
+    assert "stuck" in message and "dialog" in message and "reload the tab" in message
+    assert fake.detached == ["T1"]
+
+
+@pytest.mark.parametrize("failed", [{"Runtime.evaluate"}, {"Runtime.evaluate", "Target.detachFromTarget"}])
+def test_an_error_answer_to_the_read_says_it_may_still_be_loading(fake: FakeRelay, monkeypatch, failed):
+    fake.failed = failed
+    message = _found(fake, monkeypatch)
+    assert message.startswith("Cannot read the page. It may still be loading")
+    assert "cannot save this page" in message
+    assert "stuck" not in message and "30 s" not in message and "Target." not in message
+
+
+def test_a_refused_detach_keeps_the_page(fake: FakeRelay):
+    fake.tabs["T1"] = "https://example.com/"
+    fake.failed = {"Target.detachFromTarget"}
+    assert tab.find_page("https://example.com")["title"] == "Title"
+
+
+def test_a_chrome_frozen_at_the_read_and_the_detach_is_a_lost_connection(fake: FakeRelay, monkeypatch):
+    fake.hung = {"Runtime.evaluate", "Target.detachFromTarget"}
+    assert _found(fake, monkeypatch).startswith("Lost the connection to Google Chrome")
+
+
+def test_a_refused_command_says_to_run_again(fake: FakeRelay, monkeypatch):
+    fake.failed = {"Target.attachToTarget"}
+    message = _found(fake, monkeypatch)
+    assert message.startswith("The operation in Chrome failed (Target.attachToTarget: No target with given id).")
+    assert "For keep, the tab must still be open" in message
 
 
 @pytest.mark.parametrize("use", [tab.open_page, tab.find_page])
@@ -212,7 +281,7 @@ def test_page_values_are_made_storable(fake: FakeRelay, title, text, read):
 def test_an_unreadable_page_is_a_page_error_and_detaches(fake: FakeRelay, reply):
     fake.tabs["T1"] = "https://example.com/"
     fake.evaluated = reply
-    with pytest.raises(tab.PageError, match="Cannot read the page"):
+    with pytest.raises(tab.PageError, match="Cannot read the page. It may still be loading"):
         tab.find_page("https://example.com")
     assert fake.detached == ["T1"]
 
