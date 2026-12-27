@@ -7,6 +7,7 @@ import urllib.request
 from pathlib import Path
 
 import websockets
+from filelock import FileLock, Timeout
 
 from . import history_bridge, platforms, relay
 from .install import BrowserSetupError, extension_directory, extension_id
@@ -83,6 +84,24 @@ def _start(*, history_timeout: float) -> dict:
         executable = platforms.current().chrome_executable()
     except RuntimeError as exc:
         raise BrowserSetupError(str(exc)) from exc
+    # 動いている時は錠を取らない。止まっている時は、同時の呼び出しのうち一つだけが起動する。
+    if endpoint(profile) is None or not history_bridge.available():
+        try:
+            with FileLock(profile / ".start.lock", timeout=40, mode=0o600):
+                _launch(executable, profile, history_timeout)
+        except Timeout as exc:
+            raise BrowserSetupError("Another KiteRecall command is still starting the dedicated Chrome") from exc
+    return {
+        "profile": str(profile),
+        "chrome": str(executable),
+        "extension_directory": str(extension_directory()),
+        "extension_id": extension_id(),
+        "browser_running": True,
+        "history_connected": history_bridge.available(),
+    }
+
+
+def _launch(executable: Path, profile: Path, history_timeout: float) -> None:
     address = endpoint(profile)
     if address is None:
         command = [
@@ -110,14 +129,6 @@ def _start(*, history_timeout: float) -> dict:
     deadline = time.monotonic() + history_timeout
     while not history_bridge.available() and time.monotonic() < deadline:
         time.sleep(0.1)
-    return {
-        "profile": str(profile),
-        "chrome": str(executable),
-        "extension_directory": str(extension_directory()),
-        "extension_id": extension_id(),
-        "browser_running": True,
-        "history_connected": history_bridge.available(),
-    }
 
 
 def prepare(*, history_timeout: float = 15) -> dict:

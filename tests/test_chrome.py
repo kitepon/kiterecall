@@ -1,4 +1,7 @@
 import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -18,6 +21,26 @@ def test_extension_loads_from_the_checkout_with_the_same_id(tmp_path: Path, monk
             (tmp_path / "extension" / "manifest.json").write_text(broken, encoding="utf-8")
         with pytest.raises(browser.BrowserSetupError, match="manifest"):
             extension_id()
+
+
+def test_concurrent_cold_starts_launch_one_chrome(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("KITERECALL_HOME", str(tmp_path))
+    launched, running = [], threading.Event()
+
+    def launch(command, window):
+        launched.append(command)
+        time.sleep(0.2)
+        running.set()
+
+    system = browser.platforms.current()
+    monkeypatch.setattr(system, "chrome_executable", lambda: "chrome")
+    monkeypatch.setattr(system, "launch_detached", launch)
+    monkeypatch.setattr(browser, "endpoint", lambda profile: "http://x" if running.is_set() else None)
+    monkeypatch.setattr(browser, "_load_extension", lambda address: None)
+    monkeypatch.setattr(browser.history_bridge, "available", running.is_set)
+    with ThreadPoolExecutor(5) as pool:
+        results = list(pool.map(lambda _: browser._start(history_timeout=1), range(5)))
+    assert len(launched) == 1 and all(result["history_connected"] for result in results)
 
 
 def _platform(tmp_path: Path, launched: list, state: dict):

@@ -31,13 +31,13 @@ def read_state() -> dict | None:
         return None
 
 
-def open_socket(state: dict, path: str):
+def open_socket(state: dict, path: str, open_timeout: float = 10, close_timeout: float = 2):
     return connect(
         f"{state['url']}/{path}",
         additional_headers={"Authorization": f"Bearer {state['token']}"},
         proxy=None,
-        open_timeout=10,
-        close_timeout=2,
+        open_timeout=open_timeout,
+        close_timeout=close_timeout,
         max_size=None,
     )
 
@@ -47,8 +47,9 @@ def _control(state: dict | None, verb: str) -> bool:
     if state is None:
         return False
     try:
-        with open_socket(state, f"_probe/{verb}") as connection:
-            connection.recv(timeout=5)
+        # 中継はChromeに触れずにすぐ答える。答えない相手を長く待たない。
+        with open_socket(state, f"_probe/{verb}", open_timeout=2, close_timeout=0.2) as connection:
+            connection.recv(timeout=2)
     except websockets.ConnectionClosedOK:
         return True
     except (OSError, TimeoutError, websockets.WebSocketException):

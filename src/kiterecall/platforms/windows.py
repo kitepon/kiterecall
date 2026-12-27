@@ -14,7 +14,7 @@ from multiprocessing import AuthenticationError
 from multiprocessing.connection import Client, Listener
 from pathlib import Path
 
-from . import BrowserSetupError
+from . import BrowserSetupError, communicate_or_kill
 
 HOSTS_KEY = r"Software\Google\Chrome\NativeMessagingHosts"
 
@@ -63,6 +63,70 @@ def command_line(command: list[str]) -> list[str] | str:
     # npmの kitetab は .cmd。/s で外側の引用符だけを外させる。
     line = " ".join(_batch_argument(value) for value in command)
     return f'"{system32("cmd.exe")}" /d /e:on /v:off /s /c "{line}"'
+
+
+class _BasicLimits(ctypes.Structure):
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+        ("LimitFlags", ctypes.c_uint32), ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", ctypes.c_uint32),
+        ("Affinity", ctypes.c_size_t), ("PriorityClass", ctypes.c_uint32), ("SchedulingClass", ctypes.c_uint32),
+    ]
+
+
+class _ExtendedLimits(ctypes.Structure):
+    _fields_ = [
+        ("BasicLimitInformation", _BasicLimits), ("IoInfo", ctypes.c_uint64 * 6),
+        ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
+
+
+def _job_for(process: subprocess.Popen) -> tuple[object, int | None]:
+    """プロセスを、閉じると一家ごと止まるジョブへ入れる。できなければジョブは None。"""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.restype = ctypes.c_void_p
+    kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+    kernel32.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    kernel32.TerminateJobObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    job = kernel32.CreateJobObjectW(None, None)
+    if job:
+        limits = _ExtendedLimits()
+        limits.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        # shortcut: 起動からジョブへ入れるまでに生まれた孫は外に残る。起こるなら、停止状態で起動する。
+        if not kernel32.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)) or not (
+            kernel32.AssignProcessToJobObject(job, int(process._handle))
+        ):
+            kernel32.CloseHandle(job)
+            job = None
+    return kernel32, job
+
+
+def run_bounded(command: list[str] | str, text: str, timeout: float) -> str:
+    process = subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    kernel32, job = _job_for(process)
+
+    def kill_tree() -> None:
+        if job:
+            kernel32.TerminateJobObject(job, 1)
+            return
+        try:
+            subprocess.run(
+                [system32("taskkill.exe"), "/F", "/T", "/PID", str(process.pid)],
+                capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            process.kill()
+
+    try:
+        return communicate_or_kill(process, text, timeout, kill_tree)
+    finally:
+        if job:
+            kernel32.CloseHandle(job)
 
 
 def data_dir() -> Path:

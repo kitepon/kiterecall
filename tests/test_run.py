@@ -5,6 +5,15 @@ from kiterecall import history_bridge, phonebook, runner, tab, typesafe
 PAGE = {"url": "https://example.com/", "title": "Example Domain", "text": "x" * 5000}
 
 
+def test_phonebook_candidates_hold_each_page_once(monkeypatch):
+    often = [{"goal": f"goal {n}", "url": "https://example.com" + "/" * (n % 2), "useful_at": f"2026-12-{n + 1:02}"}
+             for n in range(20)]
+    older = [{"goal": "old", "url": f"https://example.com/?page={n}", "useful_at": "2026-01-01"} for n in range(79)]
+    monkeypatch.setattr(phonebook, "read", lambda: often + older)
+    candidates = runner._phonebook_candidates("something")
+    assert [item["goal"] for item in candidates] == ["goal 19", *["old"] * 79]
+
+
 def test_open_picks_phonebook_then_history_and_opens_the_tab(monkeypatch):
     monkeypatch.setattr(phonebook, "read", lambda: [])
     monkeypatch.setattr(history_bridge, "search", lambda goal: [{"url": "https://example.com/", "title": "Example"}])

@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import string
 import subprocess
 from urllib.parse import urlsplit
 
@@ -37,11 +38,8 @@ def _evaluate(state: dict, questions: dict) -> dict:
     if command:
         # キーを端末に置かない構成。コマンドが要求JSONを標準入力で受け、応答JSONを標準出力へ返す。
         try:
-            done = subprocess.run(
-                _answer_command(command), input=json.dumps(payload), capture_output=True, text=True, timeout=45,
-                check=True,
-            )
-            return json.loads(done.stdout)["answers"]
+            output = platforms.current().run_bounded(_answer_command(command), json.dumps(payload), timeout=45)
+            return json.loads(output)["answers"]
         except subprocess.CalledProcessError as exc:
             detail = _redact(exc.stderr.strip()[-300:] or str(exc))
             raise TypeSafeError(f"The TypeSafe judgment failed: {detail}") from exc
@@ -79,13 +77,34 @@ def _display_url(url: str) -> str:
 
 
 # \w はかなや漢字も含むので、境界にも文字の指定にも使わない。
-_EMAIL = re.compile(r"(?:[A-Za-z0-9._%+-]+|[^\x00-\x7f\s@]+)@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_ASCII_LOCAL = frozenset(string.ascii_letters + string.digits + "._%+-")
+_DOMAIN = re.compile(r"@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # 桁の並びは長さを問わず伏せる。区切り（半角・全角）でつながる桁は一つの値とみなす。
 _NUMBER = re.compile(r"\d(?:[\d,.\-/: \t，．－／：　−‐‑–—ー]*\d)?")
 
 
+def _unicode_local(character: str) -> bool:
+    return character > "\x7f" and not character.isspace()
+
+
+def _mask_email(text: str) -> str:
+    """``@`` の後ろを先に探し、前へたどる。全部の位置から ``@`` を探すと、長さの2乗の時間がかかる。"""
+    parts, done = [], 0
+    for domain in _DOMAIN.finditer(text):
+        start = at = domain.start()
+        if at > done:
+            # 名前の部分は、半角の並びか、全角などの並びのどちらか一方。
+            local = _ASCII_LOCAL.__contains__ if text[at - 1] in _ASCII_LOCAL else _unicode_local
+            while start > done and local(text[start - 1]):
+                start -= 1
+        if start < at:
+            parts += [text[done:start], "[EMAIL]"]
+            done = domain.end()
+    return "".join([*parts, text[done:]])
+
+
 def _mask(text: str) -> str:
-    return _NUMBER.sub("[NUM]", _EMAIL.sub("[EMAIL]", text))
+    return _NUMBER.sub("[NUM]", _mask_email(text))
 
 
 ENTRY_INSTRUCTIONS = (

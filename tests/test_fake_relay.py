@@ -2,9 +2,11 @@
 
 import json
 import shutil
+import socket
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -23,6 +25,9 @@ class FakeRelay:
         self.paths: list[str] = []
         self.evaluated: dict | None = None  # Runtime.evaluate の応答を差し替える
         self.detached: list[str] = []
+        self.dialog: str | None = None  # 読取の前に開くダイアログの種類
+        self.dismissed: list[dict] = []
+        self.closed: list[str] = []
 
     def handle(self, connection):
         if connection.request.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -31,10 +36,23 @@ class FakeRelay:
         self.paths.append(path)
         if path.startswith("_probe/"):
             return connection.close(1000)
+        held = None  # ダイアログや固まったページで、返事を止めている読取
         for raw in connection:
             message = json.loads(raw)
-            result = self.call(message["method"], message["params"], message.get("sessionId"))
+            session = message.get("sessionId")
+            if message["method"] == "Runtime.evaluate" and self.dialog:
+                held = message
+                if self.dialog != "hung":
+                    connection.send(json.dumps({"method": "Page.javascriptDialogOpening", "sessionId": session,
+                                                "params": {"type": self.dialog}}))
+                continue
+            result = self.call(message["method"], message["params"], session)
             connection.send(json.dumps({"id": message["id"], "result": result}))
+            if message["method"] == "Page.handleJavaScriptDialog":
+                self.dismissed.append(message["params"])
+                self.dialog = None
+                result = self.call(held["method"], held["params"], held.get("sessionId"))
+                connection.send(json.dumps({"id": held["id"], "result": result}))
 
     def call(self, method: str, params: dict, session: str | None) -> dict:
         if method == "Target.createTarget":
@@ -47,6 +65,8 @@ class FakeRelay:
             return {"targetInfos": [{"targetId": t, "type": "page", "url": u} for t, u in self.tabs.items()]}
         if method == "Page.navigate":
             self.tabs[session] = params["url"]
+        if method == "Target.closeTarget":
+            self.closed.append(params["targetId"])
         if method == "Target.detachFromTarget":
             self.detached.append(params["sessionId"])
         if method == "Runtime.evaluate":
@@ -111,6 +131,25 @@ def test_an_unreadable_page_is_a_page_error_and_detaches(fake: FakeRelay, reply)
     assert fake.detached == ["T1"]
 
 
+def test_an_alert_is_dismissed_and_the_page_opens(fake: FakeRelay):
+    fake.dialog = "alert"
+    started = time.monotonic()
+    _, page = tab.open_page("https://example.com")
+    assert page["title"] == "Title" and time.monotonic() - started < 2
+    assert fake.dismissed == [{"accept": False}]
+
+
+@pytest.mark.parametrize("dialog", ["hung", "confirm", "prompt", "beforeunload"])
+def test_a_page_that_cannot_be_read_fails_at_the_deadline(fake: FakeRelay, monkeypatch, dialog):
+    monkeypatch.setattr(tab, "LOAD_SECONDS", 1)
+    fake.dialog = dialog
+    started = time.monotonic()
+    with pytest.raises(tab.PageError, match="Cannot open the page"):
+        tab.open_page("https://example.com")
+    assert time.monotonic() - started < 2
+    assert fake.dismissed == [] and fake.closed == ["T1"]
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="読み取りの式の実行にNode.jsを使う")
 def test_the_read_expression_is_not_shadowed_by_named_elements():
     # name="title" などの要素は、documentの同名のプロパティを隠す（実物のHTMLの仕様）。
@@ -131,6 +170,30 @@ def test_probe_and_stop_the_relay(fake: FakeRelay):
     assert relay.stop()
     assert fake.paths == ["_probe/close", "_probe/shutdown"]
     assert not relay.state_file().parent.exists() and not relay.running()
+
+
+@pytest.mark.parametrize("upgrades", [False, True])
+def test_a_port_that_never_answers_is_given_up_quickly(tmp_path: Path, monkeypatch, upgrades):
+    monkeypatch.setenv("KITERECALL_HOME", str(tmp_path / "data"))
+    release = threading.Event()
+
+    def refuse(command, window):
+        raise RuntimeError("not started in this test")
+
+    monkeypatch.setattr(relay, "kitetab", lambda: "kitetab")
+    monkeypatch.setattr(relay.platforms.current(), "launch_detached", refuse)
+    with socket.create_server(("127.0.0.1", 0)) as silent, serve(lambda c: release.wait(20), "127.0.0.1", 0) as stalled:
+        threading.Thread(target=stalled.serve_forever, daemon=True).start()
+        port = (stalled.socket if upgrades else silent).getsockname()[1]
+        relay.state_file().parent.mkdir(parents=True)
+        state = {"url": f"ws://127.0.0.1:{port}/devtools/browser", "token": TOKEN}
+        relay.state_file().write_text(json.dumps(state), encoding="utf-8")
+        started = time.monotonic()
+        with pytest.raises(relay.BrowserSetupError, match="not started in this test"):
+            relay.ensure(tmp_path)
+        assert time.monotonic() - started < 5
+        release.set()
+        stalled.shutdown()
 
 
 def test_uninstall_from_the_cli_removes_our_files_only(fake: FakeRelay, tmp_path: Path, monkeypatch, capsys):

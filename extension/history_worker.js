@@ -1,31 +1,12 @@
 const HOST = "dev.kitepon.kiterecall.history";
-const PAGE_SIZE = 5000;
+const HISTORY_LIMIT = 1000000;
 const CANDIDATE_LIMIT = 80;
 let port = null;
 let retryDelay = 1000;
 
-async function readHistory(startTime = 0, endTime = Date.now() + 1) {
-  const entries = await chrome.history.search({
-    text: "",
-    startTime,
-    endTime,
-    maxResults: PAGE_SIZE,
-  });
-  if (entries.length < PAGE_SIZE) return entries;
-  if (endTime - startTime < 2) throw new Error("HISTORY_DENSE_WINDOW");
-  const middle = Math.floor((startTime + endTime) / 2);
-  const [older, newer] = await Promise.all([
-    readHistory(startTime, middle),
-    readHistory(middle, endTime),
-  ]);
-  const byUrl = new Map();
-  for (const entry of [...older, ...newer]) {
-    const previous = byUrl.get(entry.url);
-    if (!previous || (entry.lastVisitTime || 0) > (previous.lastVisitTime || 0)) {
-      byUrl.set(entry.url, entry);
-    }
-  }
-  return [...byUrl.values()];
+// 期間を割って読み直すと同じ行を何度も読むので、上限を十分大きくして一度で読む。
+function readHistory() {
+  return chrome.history.search({ text: "", startTime: 0, maxResults: HISTORY_LIMIT });
 }
 
 function terms(goal) {
