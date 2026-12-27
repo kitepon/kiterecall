@@ -61,7 +61,10 @@ def _locked(path: Path):
 
 
 def _valid_url(url: str) -> bool:
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
@@ -71,7 +74,7 @@ def read(path: Path | None = None) -> list[dict]:
         if not path.exists():
             return []
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:  # JSON でも UTF-8 でもない内容は ValueError
         raise PhonebookError(f"Cannot read the phonebook: {exc}") from exc
     if not isinstance(data, list) or any(
         not isinstance(item, dict)

@@ -20,7 +20,10 @@ def available() -> bool:
 
 
 def search(goal: str) -> list[dict]:
-    request = json.dumps({"type": "search", "goal": goal}, ensure_ascii=False).encode("utf-8")
+    try:
+        request = json.dumps({"type": "search", "goal": goal}, ensure_ascii=False).encode("utf-8")
+    except ValueError as exc:
+        raise HistoryError(f"The goal cannot be encoded as UTF-8: {exc}") from exc
     try:
         reply = platforms.current().ask(data_dir(), request)
     except OSError as exc:

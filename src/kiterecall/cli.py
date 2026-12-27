@@ -30,6 +30,7 @@ from .install import (
     remove_legacy_native_host,
     uninstall_native_host,
 )
+from .paths import data_dir
 
 ERRORS = (
     history_bridge.HistoryError,
@@ -40,11 +41,13 @@ ERRORS = (
     BrowserSetupError,
     harnesses.HarnessError,
     OSError,
+    ValueError,  # 文字の変換やURLの解釈の失敗
 )
 
 
 def _print(payload: dict | list) -> None:
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    # 引数のUTF-8でないバイトは単独のサロゲートになる。置き換えないと、エラーの表示自体が失敗する。
+    print(json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8", "replace").decode("utf-8"))
 
 
 USAGE = {
@@ -53,7 +56,8 @@ USAGE = {
     "The dedicated Chrome starts at the first tool call.",
     "ab": "usage: kiterecall ab <agent-browser command> [args...]\n\n"
     "Runs an agent-browser command against the KiteRecall tabs, starting the dedicated Chrome if needed.\n"
-    "Example: kiterecall ab snapshot",
+    "Example: kiterecall ab snapshot\n"
+    "agent-browser's own help for a command: kitetab ab <command> --help",
 }
 
 
@@ -147,6 +151,7 @@ def _run(args: argparse.Namespace) -> None:
     elif args.command == "uninstall":
         relay_stopped = relay.stop()
         uninstall_native_host()
+        platforms.current().remove_ipc_dir(data_dir())
         settings.settings_path().unlink(missing_ok=True)
         _print({
             "status": "uninstalled",

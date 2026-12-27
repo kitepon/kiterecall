@@ -55,7 +55,7 @@ flowchart LR
 
 ## 導入
 
-Python 3.12以上、`uv`、Git、Google Chrome、Node.js 22以上、[TypeSafe](https://docs.typesafe.ai/)のAPIキーが必要です。
+Python 3.12以上、`uv`、Git、Google Chrome、Node.js 22以上、[KiteTab](https://github.com/kitepon/kitetab) 0.1.1以上、[TypeSafe](https://docs.typesafe.ai/)のAPIキーが必要です。
 
 ```sh
 npm install -g kitetab

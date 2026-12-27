@@ -27,6 +27,7 @@
     "bin/",
     "tests/extension.test.mjs",
     "tests/test_chrome.py",
-    "tests/test_bridge.py"
+    "tests/test_bridge.py",
+    "tests/test_fake_relay.py"
   ]
 }

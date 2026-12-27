@@ -93,6 +93,10 @@ def register_host(manifest: Path) -> None:
         winreg.SetValueEx(key, "", 0, winreg.REG_SZ, str(manifest))
 
 
+def remove_ipc_dir(data_dir: Path) -> None:
+    """名前付きパイプはフォルダーを残さない。"""
+
+
 def unregister_host(name: str, only_inside: list[Path] | None = None) -> None:
     import winreg
 

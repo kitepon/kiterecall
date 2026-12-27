@@ -52,6 +52,14 @@ def prepare_process() -> None:
     pass
 
 
+def remove_ipc_dir(data_dir: Path) -> None:
+    """履歴接続のソケット用フォルダーを、空なら消す。使用中なら残る。"""
+    try:
+        socket_path(data_dir).parent.rmdir()
+    except OSError:
+        pass
+
+
 def unregister_host(name: str, only_inside: list[Path] | None = None) -> None:
     pass
 
@@ -93,6 +101,7 @@ def serve(data_dir: Path, answer: Callable[[bytes], bytes], pump: Callable[[], N
             server.shutdown()
             worker.join()
             os.unlink(address)
+            remove_ipc_dir(data_dir)
 
 
 def ask(data_dir: Path, request: bytes) -> str:

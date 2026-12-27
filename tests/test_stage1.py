@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from kiterecall import cli, mcp_stdio, phonebook, platforms, settings, typesafe
+from kiterecall import cli, mcp_stdio, phonebook, platforms, runner, settings, typesafe
 
 
 @pytest.mark.parametrize(
@@ -155,3 +155,55 @@ def test_mcp_answers_a_tool_call_that_cannot_be_prepared(monkeypatch, tmp_path):
     assert proxy(monkeypatch, tmp_path, [call], lambda: False, fail) == [error]
     mixed = proxy(monkeypatch, tmp_path, [[listing, call]], lambda: False, fail)
     assert error in mixed and [listing] in mixed
+
+
+@pytest.mark.parametrize(
+    "content", [b'[{"goal": "g", "url": "http://[x/"}]', "日本語".encode("cp932"), b"{"]
+)
+def test_an_unreadable_phonebook_is_a_json_error(tmp_path, monkeypatch, capsys, content):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "kiterecall").mkdir()
+    (tmp_path / "kiterecall" / "bookmarks.json").write_bytes(content)
+    monkeypatch.chdir(tmp_path)
+    code, out = run(monkeypatch, capsys, "list")
+    assert code == 1 and json.loads(out)["code"] == "PhonebookError"
+
+
+def test_a_lone_surrogate_is_a_json_error(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_run", lambda args: "\udcff".encode("utf-8"))
+    code, out = run(monkeypatch, capsys, "status")
+    assert code == 1 and json.loads(out)["code"] == "UnicodeEncodeError"
+
+
+def test_a_non_utf8_skill_does_not_stop_the_harness_commands(tmp_path, monkeypatch, capsys):
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path))
+    skill = tmp_path / ".claude" / "skills" / "kiterecall" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_bytes("自作のスキル".encode("cp932"))
+    assert cli.harnesses.status()["claude"]["installed"] is False
+    assert cli.harnesses.uninstall() == []
+    with pytest.raises(cli.harnesses.HarnessError):
+        cli.harnesses.install(["claude"])
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("forget", "http://x/\udcff"),
+        ("harness", "install", "\udcff"),
+        ("open", "\udcff"),
+        ("keep", "g", "http://x/\udcff"),
+    ],
+)
+def test_a_lone_surrogate_argument_is_a_json_error(tmp_path, monkeypatch, capsys, argv):
+    (tmp_path / ".git").mkdir()
+    monkeypatch.chdir(tmp_path)
+    code, out = run(monkeypatch, capsys, *argv)
+    assert json.loads(out)
+    assert code in (0, 1)
+
+
+def test_a_goal_that_is_not_utf8_fails_before_the_judge(monkeypatch):
+    with pytest.raises(UnicodeEncodeError):
+        runner._goal("\udcff")
