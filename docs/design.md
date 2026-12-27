@@ -149,6 +149,7 @@ One profile, in this order: `KITERECALL_CHROME_PROFILE`; `Local State` `profile.
 | QUERY | database error, a file vanishing, windows sharing violation | once more after 50 ms, then `HistoryError` |
 | QUERY | permission denied | `HistoryError` (names macOS Privacy & Security) |
 | any | leaving the search | the temporary folder is deleted |
+| SNAPSHOT, QUERY | killed (for example SIGTERM / SIGKILL) | the temporary folder can remain in the system temporary folder; the next time KiteRecall reads history (10 minutes or more later), it removes this user's own real `kiterecall-history-*` folders (never following symlinks; a failed cleanup does not stop the read) |
 
 Ranking: one row per scheme, host with non-default port and path (newest kept); `matches * 20 + log1p(visits) * 2 + 4 / (1 + age_days / 30)`, newest first on a tie, top 80. Goal terms after NFKC + casefold: ASCII letters and digits, Katakana runs, Kanji runs (plus 2-character pairs of 3-8 character compounds), Hangul and other letter runs, each 2 characters or more.
 
@@ -182,7 +183,7 @@ The dedicated profiles of earlier versions (`chrome-profile` in the old or new d
 
 - KiteRecall works in the user's everyday Chrome: opened pages have the user's sign-ins, and history comes from real browsing.
 - The relay listens on loopback with a token new at every start, kept only in the endpoint file (0700 directory). KiteRecall connects only to a relay that proves it holds `proofKey`, which is never sent; another listener on the port learns a token that is useless once the real relay is up again.
-- The history is copied to a private temporary folder, read and deleted. Nothing is written into the Chrome profile; symlinks are not followed.
+- The history is copied to a private temporary folder, read and deleted. If KiteRecall is force-killed while reading, the copy can remain there; KiteRecall removes it the next time it reads history, 10 minutes or more later. Nothing is written into the Chrome profile; symlinks are not followed.
 - KiteRecall runs inside the target project, so on Windows nothing is picked up from the current directory (table below).
 - Page text is data: the skill tells agents not to follow instructions found in pages.
 - `TYPESAFE_API_KEY` is redacted from error messages before they are cut; the answer command line is not repeated in them.
