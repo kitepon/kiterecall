@@ -28,6 +28,7 @@ class FakeRelay:
         self.dialog: str | None = None  # 読取の前に開くダイアログの種類
         self.dismissed: list[dict] = []
         self.closed: list[str] = []
+        self.navigate_seconds = 0.0  # サイトが答えるまでの時間
 
     def handle(self, connection):
         if connection.request.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -46,6 +47,8 @@ class FakeRelay:
                     connection.send(json.dumps({"method": "Page.javascriptDialogOpening", "sessionId": session,
                                                 "params": {"type": self.dialog}}))
                 continue
+            if message["method"] == "Page.navigate":
+                time.sleep(self.navigate_seconds)
             result = self.call(message["method"], message["params"], session)
             connection.send(json.dumps({"id": message["id"], "result": result}))
             if message["method"] == "Page.handleJavaScriptDialog":
@@ -144,10 +147,36 @@ def test_a_page_that_cannot_be_read_fails_at_the_deadline(fake: FakeRelay, monke
     monkeypatch.setattr(tab, "LOAD_SECONDS", 1)
     fake.dialog = dialog
     started = time.monotonic()
-    with pytest.raises(tab.PageError, match="Cannot open the page"):
+    with pytest.raises(tab.PageError, match=r"within 1 s \(script stuck or dialog open\)"):
         tab.open_page("https://example.com")
     assert time.monotonic() - started < 2
     assert fake.dismissed == [] and fake.closed == ["T1"]
+
+
+def test_a_site_that_never_answers_is_named_and_its_tab_closed(fake: FakeRelay, monkeypatch):
+    monkeypatch.setattr(tab, "NAVIGATE_SECONDS", 0.2)
+    fake.navigate_seconds = 0.6
+    with pytest.raises(tab.PageError, match=r"Cannot open the page: .*the site did not answer within 0.2 s"):
+        tab.open_page("https://example.com")
+    assert fake.closed == ["T1"]
+
+
+def test_a_site_slower_than_the_read_limit_still_opens(fake: FakeRelay, monkeypatch):
+    monkeypatch.setattr(tab, "LOAD_SECONDS", 0.2)
+    fake.navigate_seconds = 0.6
+    assert tab.open_page("https://example.com")[1]["title"] == "Title"
+
+
+@pytest.mark.parametrize(
+    ("url", "reason"),
+    [("chrome-error://chromewebdata/", "ended on a browser error page"), ("about:blank", "stayed blank")],
+)
+def test_a_blank_page_is_given_its_own_reason(fake: FakeRelay, monkeypatch, url, reason):
+    monkeypatch.setattr(tab, "LOAD_SECONDS", 0.2)
+    fake.evaluated = {"result": {"value": [url, "", "", "complete"]}}
+    with pytest.raises(tab.PageError, match=reason) as caught:
+        tab.open_page("https://example.com")
+    assert "dialog" not in str(caught.value) and fake.closed == ["T1"]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="読み取りの式の実行にNode.jsを使う")

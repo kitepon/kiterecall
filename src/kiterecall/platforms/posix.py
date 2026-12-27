@@ -13,7 +13,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 
-from . import BrowserSetupError, communicate_or_kill
+from . import BrowserSetupError, communicate_or_kill, find_program
 
 
 def socket_path(data_dir: Path) -> Path:
@@ -47,16 +47,41 @@ def command_line(command: list[str]) -> list[str]:
     return command
 
 
+def _descendants(root: int) -> list[int]:
+    """いま親子関係でたどれる子孫。``ps`` が使えなければ空。"""
+    ps = find_program("ps")
+    if not ps:
+        return []
+    children: dict[int, list[int]] = {}
+    try:
+        table = subprocess.run([ps, "-A", "-o", "pid=,ppid="], capture_output=True, text=True, timeout=2, check=True)
+        for line in table.stdout.splitlines():
+            pid, parent = (int(value) for value in line.split())
+            children.setdefault(parent, []).append(pid)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return []
+    found = [root]
+    for pid in found:  # 見つけた子を後ろに足しながら、孫をたどる
+        found.extend(children.get(pid, []))
+    return found[1:]
+
+
 def run_bounded(command: list[str], text: str, timeout: float) -> str:
-    # 専用のプロセスグループにして、子孫もまとめて止められるようにする。
+    # 呼び出し元と同じセッションとグループで起動する。端末で合言葉を聞けて、呼び出し元ごと止められる。
     process = subprocess.Popen(
-        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-        start_new_session=True,
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
     )
 
     def kill_tree() -> None:
-        with suppress(OSError):
-            os.killpg(process.pid, signal.SIGKILL)
+        try:
+            # 終わったプロセスの番号は再利用されうるので、たどらない。
+            if process.poll() is None:
+                # 親を止めると親子関係をたどれなくなるので、先に一覧を作る。
+                for pid in _descendants(process.pid):
+                    with suppress(OSError):
+                        os.kill(pid, signal.SIGKILL)
+        finally:
+            process.kill()  # 一覧を作る間にもう一度中断されても、直接の子は止める
 
     return communicate_or_kill(process, text, timeout, kill_tree)
 

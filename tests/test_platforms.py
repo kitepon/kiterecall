@@ -1,5 +1,7 @@
 import json
 import os
+import select
+import signal
 import subprocess
 import sys
 import time
@@ -166,6 +168,100 @@ def test_a_stopped_command_takes_its_grandchildren_with_it(tmp_path, monkeypatch
     size = beat.stat().st_size
     time.sleep(0.5)
     assert beat.stat().st_size == size
+
+
+def _answer_driver(tmp_path, command: list[str], terminal: int | None = None) -> subprocess.Popen:
+    """``run_bounded`` を呼ぶCLIの代わり。専用のグループで起動し、``terminal`` があれば制御端末にする。"""
+    driver = tmp_path / "driver.py"
+    driver.write_text(
+        "import fcntl, json, sys, termios\n"
+        "from kiterecall import platforms\n"
+        "if sys.argv[2] == 'tty': fcntl.ioctl(0, termios.TIOCSCTTY, 0)\n"
+        "open(sys.argv[3], 'w').write(platforms.current().run_bounded(json.loads(sys.argv[1]), '', 20))\n"
+    )
+    streams = {} if terminal is None else {"stdin": terminal, "stdout": terminal, "stderr": terminal}
+    mode = "plain" if terminal is None else "tty"
+    return subprocess.Popen(
+        [sys.executable, str(driver), json.dumps(command), mode, str(tmp_path / "answer")],
+        start_new_session=True, **streams,
+    )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="端末とプロセスグループはPOSIXの端末で確かめる")
+def test_the_answer_command_can_prompt_on_the_terminal(tmp_path):
+    main, terminal = os.openpty()
+    try:
+        driver = _answer_driver(tmp_path, ["sh", "-c", "read secret </dev/tty && echo got-$secret"], terminal)
+        os.write(main, b"word\n")
+        # macOSは端末の出力（入力の写し）が読まれるまで、セッションリーダーを終了させない。
+        deadline = time.monotonic() + 15
+        while driver.poll() is None:
+            assert time.monotonic() < deadline
+            if select.select([main], [], [], 0.05)[0]:
+                os.read(main, 1024)
+        assert driver.returncode == 0
+        assert (tmp_path / "answer").read_text() == "got-word\n"
+    finally:
+        os.close(main)
+        os.close(terminal)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="端末とプロセスグループはPOSIXの端末で確かめる")
+@pytest.mark.parametrize("stop", ["SIGTERM", "SIGKILL", "terminal closed"])
+def test_stopping_the_caller_stops_the_answer_command(tmp_path, stop):
+    beat = tmp_path / "beat"
+    command = ["sh", "-c", f"(while :; do echo . >> '{beat}'; sleep 0.05; done) & wait"]
+    main, terminal = os.openpty()
+    try:
+        driver = _answer_driver(tmp_path, command, terminal if stop == "terminal closed" else None)
+        deadline = time.monotonic() + 10
+        while not beat.exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        if stop == "terminal closed":
+            os.close(main)
+            main = None
+        else:
+            os.killpg(driver.pid, getattr(signal, stop))
+        driver.wait(timeout=10)
+        time.sleep(0.3)
+        size = beat.stat().st_size
+        time.sleep(0.5)
+        assert beat.stat().st_size == size
+    finally:
+        for descriptor in (main, terminal):
+            if descriptor is not None:
+                os.close(descriptor)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="psでたどるのはmacOSとLinux")
+@pytest.mark.parametrize("ps", [None, "exit 1", "echo unreadable", "sleep 10"])
+def test_without_ps_the_direct_child_is_still_stopped(tmp_path, monkeypatch, ps):
+    from kiterecall.platforms import posix
+
+    broken = tmp_path / "ps"
+    if ps:
+        broken.write_text(f"#!/bin/sh\n{ps}\n")
+        broken.chmod(0o755)
+    monkeypatch.setattr(posix, "find_program", lambda name: str(broken) if ps else None)
+    pid = tmp_path / "pid"
+    started = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        posix.run_bounded(["sh", "-c", f"echo $$ > '{pid}'; exec sleep 30"], "", 1)
+    assert time.monotonic() - started < 6
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), 0)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="psでたどるのはmacOSとLinux")
+def test_an_exited_child_is_not_walked(monkeypatch):
+    from kiterecall.platforms import posix
+
+    monkeypatch.setattr(posix, "_descendants", lambda root: pytest.fail("終わった子の番号をたどった"))
+    started = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        posix.run_bounded(["sh", "-c", "sleep 5 & exit 0"], "", 1)
+    assert time.monotonic() - started < 4.5
 
 
 def test_windows_reexec_does_not_import_from_the_current_directory(monkeypatch):

@@ -100,9 +100,11 @@ No state is carried between calls except the Chrome tab and the phonebook.
 | open: START | empty goal | error |
 | open: PHONEBOOK | chosen / none | OPEN / HISTORY |
 | open: HISTORY | chosen / none | OPEN / END no_entry |
-| open: OPEN | navigated; `readyState` complete or 15 s passed | END opened (returns what is there, e.g. a login page) |
+| open: OPEN | the site has not answered the navigation in 30 s | the new tab is closed (waiting at most 2 s); `PageError`: the site did not answer |
+| open: OPEN | navigated; `readyState` complete or 15 s passed (counted from the site's answer) | END opened (returns what is there, e.g. a login page) |
 | open: OPEN | the page opens an `alert` | it is dismissed, then as above; `confirm`, `prompt` and `beforeunload` are left alone |
-| open: OPEN | the page cannot be read until the 15 s pass (hung script, a dialog left open) | the new tab is closed (waiting at most 2 s); `PageError` |
+| open: OPEN | the page cannot be read until the 15 s pass (hung script, a dialog left open) | the new tab is closed (waiting at most 2 s); `PageError`: not readable, script stuck or dialog open |
+| open: OPEN | still a browser error page, or still `about:blank`, at the end | the new tab is closed; `PageError` saying which |
 | open: OPEN | navigation error | the new tab is closed; `PageError` |
 | keep: FIND | no tab with that URL | `PageError`; nothing saved |
 | keep: JUDGE | p >= 0.75 / below | SAVE / END saved:false |
@@ -140,7 +142,7 @@ The relay is detached from the caller like Chrome is. linux: `systemd-run --user
 | run | `cli`, `mcp_stdio`, `runner`, `typesafe`, `phonebook`, `settings` | commands, `open` / `keep`, the `mcp` stdio relay, the judge, phonebook, settings |
 | chrome | `browser`, `relay`, `tab`, `migrate`, `install`, `native_host`, `history_bridge`, `extension/`, `bin/` | dedicated Chrome, KiteTab relay start / probe / stop, tabs over CDP (`websockets`), history, registration, one-time data move |
 | harness-skill | `harnesses/` | the managed skill: install, status, uninstall |
-| system | `paths`, `platforms/` | data directory, OS differences, local IPC, `launch_detached`, `find_program`, `command_line`, `run_bounded` (the answer command: a timeout or interrupt kills its whole process tree) |
+| system | `paths`, `platforms/` | data directory, OS differences, local IPC, `launch_detached`, `find_program`, `command_line`, `run_bounded` (the answer command: a timeout or interrupt kills its process tree; on macOS / Linux a descendant whose parent has already exited, or any grandchild when `ps` is unavailable, can remain; returns within the timeout + <=2 s `ps` + <=2 s drain) |
 
 External prerequisites: Node.js 22+ and `npm install -g kitetab` (0.1.1 or newer; it pins `agent-browser` and `chrome-devtools-mcp`).
 
