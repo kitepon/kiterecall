@@ -4,11 +4,13 @@ import json
 import math
 import os
 import re
+import shutil
 import sqlite3
 import stat
 import tempfile
 import time
 import unicodedata
+from contextlib import suppress
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -17,6 +19,8 @@ from .paths import chrome_user_data_dir
 
 PROFILE_ENV = "KITERECALL_CHROME_PROFILE"
 CANDIDATE_LIMIT = 80
+_SNAPSHOT_PREFIX = "kiterecall-history-"
+_STALE_SECONDS = 600  # これより新しい写しは、実行中の別の読み取りのものかもしれない
 _QUERY = (
     "SELECT url, title, last_visit_time, visit_count FROM urls"
     " WHERE hidden = 0 AND (url LIKE 'http://%' OR url LIKE 'https://%')"
@@ -103,7 +107,7 @@ def _copy(source: Path, target: Path) -> None:
 
 
 def _snapshot(profile: Path) -> list[tuple]:
-    with tempfile.TemporaryDirectory(prefix="kiterecall-history-") as folder:
+    with tempfile.TemporaryDirectory(prefix=_SNAPSHOT_PREFIX) as folder:
         copy = Path(folder) / "History"
         _copy(profile / "History", copy)
         # -shm は写さない。SQLite が写しの -wal から作り直す。
@@ -121,7 +125,27 @@ def _snapshot(profile: Path) -> list[tuple]:
             connection.close()
 
 
+def _sweep_stale_snapshots() -> None:
+    """強制終了で残った履歴の写しを消す。消せなくても、履歴の読み取りは止めない。"""
+    now = time.time()
+    with suppress(OSError), os.scandir(tempfile.gettempdir()) as entries:
+        for entry in entries:
+            if not entry.name.startswith(_SNAPSHOT_PREFIX):
+                continue
+            with suppress(OSError):
+                info = entry.stat(follow_symlinks=False)
+                # 一時フォルダーは他人と共有のことがある。自分の本物のフォルダーだけを消す。
+                if (
+                    stat.S_ISDIR(info.st_mode)
+                    and not entry.is_junction()
+                    and (not hasattr(os, "getuid") or info.st_uid == os.getuid())
+                    and now - info.st_mtime >= _STALE_SECONDS
+                ):
+                    shutil.rmtree(entry.path, ignore_errors=True)
+
+
 def _rows(directory: Path, name: str) -> list[tuple]:
+    _sweep_stale_snapshots()
     profile = directory / name
     for attempt in (0, 1):
         try:

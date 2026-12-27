@@ -2,9 +2,11 @@
 
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -234,3 +236,57 @@ def test_status_names_what_is_read():
         "history_readable": True,
         "remote_debugging_enabled": True,
     }
+
+
+def _leftover(name: str = "kiterecall-history-left", age: float = 601) -> Path:
+    folder = Path(tempfile.gettempdir()) / name
+    folder.mkdir()
+    (folder / "History").write_bytes(b"copy")
+    os.utime(folder, (time.time() - age,) * 2)
+    return folder
+
+
+@pytest.mark.parametrize("read", [lambda: history.search("goal"), history.status])
+def test_an_old_copy_left_by_a_killed_run_is_removed(read):
+    _history(rows=(_row("https://example.com/"),))
+    left, other = _leftover(), _leftover("someone-else")
+    read()
+    assert not left.exists() and other.exists()
+
+
+def test_a_recent_copy_of_another_running_search_is_left_alone():
+    _history(rows=(_row("https://example.com/"),))
+    running = _leftover(age=590)
+    history.search("goal")
+    assert (running / "History").exists()
+
+
+def test_a_link_named_like_a_copy_is_neither_followed_nor_removed(tmp_path: Path):
+    _history(rows=(_row("https://example.com/"),))
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep").write_bytes(b"keep")
+    os.utime(outside, (time.time() - 3600,) * 2)
+    link = Path(tempfile.gettempdir()) / "kiterecall-history-link"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+        os.utime(link, (time.time() - 3600,) * 2, follow_symlinks=False)
+    except (OSError, NotImplementedError):
+        pytest.skip("この環境では、古い日時のリンクを作れない")
+    history.search("goal")
+    assert link.is_symlink() and (outside / "keep").read_bytes() == b"keep"
+
+
+def test_a_failed_cleanup_does_not_stop_the_search(monkeypatch):
+    _history(rows=(_row("https://example.com/"),))
+    left, real, refused = _leftover(), shutil.rmtree, []
+
+    def rmtree(path, *args, **kwargs):
+        if Path(path) == left:
+            refused.append(path)
+            raise OSError("busy")
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", rmtree)
+    assert _urls() == ["https://example.com/"]
+    assert refused and left.exists()
