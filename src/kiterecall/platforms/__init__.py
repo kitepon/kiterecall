@@ -18,7 +18,9 @@
 - ``split_command(line)``: コマンドの1行を引数に分ける
 - ``command_line(command)``: ``subprocess`` へ渡して起動する形（``list[str]``。Windowsの ``.cmd`` は ``str``）
 - ``run_bounded(command, text, timeout)``: ``text`` を渡して実行し、標準出力を返す。失敗は ``CalledProcessError``、
-  時間切れは ``TimeoutExpired``。時間切れや中断では、コマンドが起動した子孫までまとめて止める
+  時間切れは ``TimeoutExpired``。時間切れや中断では、コマンドが起動した子孫まで止める。macOSとLinuxでは、
+  親が先に終わった子孫と、``ps`` が使えない時の孫は残ることがある。返るまでは
+  ``timeout`` + ``ps`` 2秒以内 + 出力の引き取り2秒以内
 """
 
 import os

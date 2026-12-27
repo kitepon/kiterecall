@@ -12,7 +12,8 @@ import websockets
 from . import relay
 from .install import BrowserSetupError
 
-LOAD_SECONDS = 15
+NAVIGATE_SECONDS = 30  # サイトが答えるまで
+LOAD_SECONDS = 15  # 答えたページが読めるまで
 _SCOPE = re.compile(r"(?!-)[A-Za-z0-9_-]{1,48}")
 # document.title などは name 属性を持つ form や img に隠されるので、Document.prototype から読む。
 _READ = (
@@ -132,7 +133,13 @@ def open_page(url: str) -> tuple[str, dict]:
             # 先に有効にしないと、遷移でレンダラーが替わった後の命令に返事が来ないことがある（macOSで再現）。
             cdp("Page.enable", session=session)
             cdp.alert_session = session
-            failure = cdp("Page.navigate", {"url": url}, session).get("errorText")
+            try:
+                reply = cdp("Page.navigate", {"url": url}, session, timeout=NAVIGATE_SECONDS)
+            except TimeoutError as exc:
+                raise PageError(
+                    f"Cannot open the page: {url}: the site did not answer within {NAVIGATE_SECONDS} s"
+                ) from exc
+            failure = reply.get("errorText")
             deadline = time.monotonic() + LOAD_SECONDS
             page = None
             while True:
@@ -148,7 +155,13 @@ def open_page(url: str) -> tuple[str, dict]:
                     break
                 time.sleep(0.1)
             if blank:
-                raise PageError(f"Cannot open the page: {url}")
+                if ready is None:
+                    reason = f"did not become readable within {LOAD_SECONDS} s (script stuck or dialog open)"
+                elif page["url"].startswith("chrome-error:"):
+                    reason = "the page ended on a browser error page"
+                else:
+                    reason = "the page stayed blank"
+                raise PageError(f"Cannot open the page: {url}: {reason}")
             cdp("Target.detachFromTarget", {"sessionId": session})
         except BaseException:
             # 後始末の失敗で、元の理由を隠さない。
