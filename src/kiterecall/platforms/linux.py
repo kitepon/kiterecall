@@ -1,62 +1,48 @@
-"""Linux: Google ChromeはXDG設定のNativeMessagingHostsフォルダーからマニフェストを読む。"""
+"""Linux: XDG の場所を使い、ログイン中のユーザーの systemd から中継を起動する。"""
 
 import os
 import subprocess
 from pathlib import Path
 
-from . import find_program
-from .posix import (
-    ask,
-    command_line,
-    host_executable,
-    manifest_dir,
-    prepare_process,
-    program_suffixes,
-    register_host,
-    remove_ipc_dir,
-    run_bounded,
-    serve,
-    split_command,
-    unregister_host,
-)
+from . import find_program, without_typesafe
+from .posix import command_line, copy_sqlite_file, prepare_process, program_suffixes, run_bounded, split_command
 
 __all__ = [
-    "ask",
-    "chrome_executable",
     "command_line",
+    "copy_sqlite_file",
     "data_dir",
-    "host_executable",
+    "default_chrome_dirs",
     "launch_detached",
     "legacy_data_dir",
-    "manifest_dir",
     "prepare_process",
     "program_suffixes",
-    "register_host",
-    "remove_ipc_dir",
     "run_bounded",
-    "serve",
     "split_command",
-    "unregister_host",
 ]
+# systemd の環境には、nvmなどで入れた node への道や、場所の指定が無いことがある。
+_PASSED = ("PATH", "KITERECALL_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "KITETAB_CHROME_DIR", "KITETAB_STATE_FILE")
+
+
+def _xdg(name: str, default: Path) -> Path:
+    value = os.environ.get(name, "")
+    return Path(value) if os.path.isabs(value) else default  # XDGの決まりで、相対パスは無視する
 
 
 def data_dir() -> Path:
-    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "kiterecall"
+    return _xdg("XDG_DATA_HOME", Path.home() / ".local" / "share") / "kiterecall"
 
 
 def legacy_data_dir() -> Path:
     return data_dir().with_name("jev-bookmarks")
 
 
-def chrome_executable() -> Path:
-    for command in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"):
-        if executable := find_program(command):
-            return Path(executable)
-    raise RuntimeError("Chrome or Chromium was not found. Install it with your OS package manager")
+def default_chrome_dirs() -> list[Path]:
+    config = _xdg("XDG_CONFIG_HOME", Path.home() / ".config")
+    return [config / "google-chrome", config / "chromium"]
 
 
 def _session_environment() -> dict[str, str]:
-    environment = dict(os.environ)
+    environment = without_typesafe(os.environ)
     environment.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
     return environment
 
@@ -78,21 +64,17 @@ def _user_manager_environment(systemctl: str, environment: dict[str, str]) -> se
     return {line.split("=", 1)[0] for line in completed.stdout.splitlines()}
 
 
-def launch_detached(command: list[str], window: bool) -> None:
+def launch_detached(command: list[str]) -> None:
     environment = _session_environment()
-    displays = {"WAYLAND_DISPLAY", "DISPLAY"}
-    # ログイン中の画面セッションはユーザーのsystemdが持っている。そこから起動すれば、SSHやハーネスの
-    # 実行環境に画面の変数が無くても開け、ハーネスのコマンドが終わっても巻き込まれない。
+    # ユーザーのsystemdから起動すれば、ハーネスのコマンドが終わっても巻き込まれない。
     systemd_run, systemctl = find_program("systemd-run"), find_program("systemctl")
     manager = _user_manager_environment(systemctl, environment) if systemd_run and systemctl else None
-    if manager is not None and (not window or manager & displays):
-        # systemdの環境には、nvmなどで入れた node への道が無いことがある。
-        # データの場所の指定も渡す。渡さないと、Chromeが起動するNative Messaging hostが別の場所を待ち受ける。
-        passed = [f"--setenv={name}={environment[name]}"
-                  for name in ("PATH", "KITERECALL_HOME", "XDG_DATA_HOME") if name in environment]
+    if manager is not None:
+        passed = [f"--setenv={name}={environment[name]}" for name in _PASSED if name in environment]
+        unset = sorted(name for name in manager if name.upper().startswith("TYPESAFE_"))
+        if unset:
+            passed.append(f"--property=UnsetEnvironment={' '.join(unset)}")
         command = [systemd_run, "--user", "--collect", "--quiet", *passed, "--", *command]
-    elif window and not any(os.environ.get(name) for name in displays):
-        raise RuntimeError("No desktop session found. Run this while logged in to the desktop")
     subprocess.Popen(
         command,
         env=environment,

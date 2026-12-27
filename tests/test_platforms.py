@@ -13,16 +13,11 @@ from kiterecall.platforms import linux, macos, windows
 
 OS_CONTRACT = {
     "data_dir",
-    "manifest_dir",
-    "host_executable",
-    "register_host",
+    "default_chrome_dirs",
+    "copy_sqlite_file",
     "prepare_process",
     "legacy_data_dir",
-    "unregister_host",
-    "chrome_executable",
     "launch_detached",
-    "serve",
-    "ask",
     "program_suffixes",
     "split_command",
     "command_line",
@@ -37,27 +32,45 @@ def test_every_os_adapter_fills_the_same_contract():
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Linuxの起動経路はPOSIXの端末で確かめる")
-def test_linux_launch_uses_the_session_of_the_logged_in_user(monkeypatch):
+def test_linux_launch_uses_the_user_manager_without_judge_keys(monkeypatch):
     launched = []
-    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    monkeypatch.delenv("DISPLAY", raising=False)
+    for name in linux._PASSED:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("PATH", "/opt/node/bin")
-    monkeypatch.delenv("KITERECALL_HOME", raising=False)
-    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.setenv("KITETAB_STATE_FILE", "/s/endpoint")
+    monkeypatch.setenv("typesafe_api_key", "secret")
     monkeypatch.setattr(linux, "find_program", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(linux, "_user_manager_environment", lambda systemctl, environment: {"DISPLAY"})
-    monkeypatch.setattr(linux.subprocess, "Popen", lambda command, **options: launched.append(command))
-    systemd = ["/usr/bin/systemd-run", "--user", "--collect", "--quiet", "--setenv=PATH=/opt/node/bin", "--"]
-    linux.launch_detached(["/usr/bin/google-chrome"], window=True)
-    assert launched == [[*systemd, "/usr/bin/google-chrome"]]
+    monkeypatch.setattr(linux, "_user_manager_environment", lambda systemctl, environment: {"TYPESAFE_API_KEY"})
+    monkeypatch.setattr(linux.subprocess, "Popen",
+                        lambda command, **options: launched.append((command, options["env"])))
+    linux.launch_detached(["kitetab", "relay"])
+    command, environment = launched[0]
+    assert command == [
+        "/usr/bin/systemd-run", "--user", "--collect", "--quiet", "--setenv=PATH=/opt/node/bin",
+        "--setenv=KITETAB_STATE_FILE=/s/endpoint", "--property=UnsetEnvironment=TYPESAFE_API_KEY", "--",
+        "kitetab", "relay",
+    ]
+    assert not any(name.upper().startswith("TYPESAFE_") for name in environment)
 
-    # 画面が無くても中継は起動する。Chromeは起動できない。
-    launched.clear()
-    monkeypatch.setattr(linux, "_user_manager_environment", lambda systemctl, environment: set())
-    linux.launch_detached(["kitetab", "relay"], window=False)
-    assert launched == [[*systemd, "kitetab", "relay"]]
-    with pytest.raises(RuntimeError, match="desktop session"):
-        linux.launch_detached(["/usr/bin/google-chrome"], window=True)
+    monkeypatch.setattr(linux, "_user_manager_environment", lambda systemctl, environment: None)
+    linux.launch_detached(["kitetab", "relay"])
+    assert launched[1][0] == ["kitetab", "relay"] and "typesafe_api_key" not in launched[1][1]
+
+
+def test_macos_launch_has_no_judge_keys(monkeypatch):
+    launched = []
+    monkeypatch.setenv("TypeSafe_Api_Key", "secret")
+    monkeypatch.setattr(macos.subprocess, "Popen",
+                        lambda command, **options: launched.append(options["env"]))
+    macos.launch_detached(["kitetab", "relay"])
+    assert not any(name.upper().startswith("TYPESAFE_") for name in launched[0])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="XDGの場所はLinuxの決まり")
+def test_relative_xdg_directories_are_ignored(monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", "relative")
+    monkeypatch.setenv("XDG_CONFIG_HOME", "relative")
+    assert linux.data_dir().is_absolute() and linux.default_chrome_dirs()[0].is_absolute()
 
 
 def test_windows_processes_are_created_outside_the_caller(monkeypatch):
@@ -77,10 +90,10 @@ def test_windows_processes_are_created_outside_the_caller(monkeypatch):
     monkeypatch.setattr(windows.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
     monkeypatch.setattr(windows.subprocess, "run", run)
     monkeypatch.setattr(windows.subprocess, "Popen", lambda *args, **options: pytest.fail("直接起動した"))
-    windows.launch_detached([r"C:\Program Files\chrome.exe", r"--user-data-dir=C:\p q"], window=True)
-    windows.launch_detached([r"C:\a&b\kitetab.cmd", "relay"], window=False)
+    windows.launch_detached([r"C:\Program Files\node.exe", r"--user-data-dir=C:\p q"])
+    windows.launch_detached([r"C:\a&b\kitetab.cmd", "relay"])
     assert [env["KITERECALL_LAUNCH"] for _, env in calls] == [
-        r'"C:\Program Files\chrome.exe" "--user-data-dir=C:\p q"',
+        r'"C:\Program Files\node.exe" "--user-data-dir=C:\p q"',
         r'"C:\Windows\System32\cmd.exe" /d /e:on /v:off /s /c ""C:\a&b\kitetab.cmd" relay"',
     ]
     for command, env in calls:
@@ -90,7 +103,7 @@ def test_windows_processes_are_created_outside_the_caller(monkeypatch):
         names = {name.upper(): value for name, value in env.items()}
         assert names["NODEFAULTCURRENTDIRECTORYINEXEPATH"] == "1"
         assert not any(name.startswith("TYPESAFE_") for name in names)
-    assert ["ShowWindow" in command[-1] for command, _ in calls] == [False, True]
+    assert all("ShowWindow=[uint16]0" in command[-1] for command, _ in calls)
 
 
 def test_windows_batch_arguments_cannot_split_or_expand():

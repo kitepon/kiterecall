@@ -1,5 +1,7 @@
 import json
 import os
+import stat
+from contextlib import suppress
 from pathlib import Path
 
 from . import platforms
@@ -66,12 +68,22 @@ def known_env_path() -> Path:
     raise platforms.BrowserSetupError(f"No env file is known yet: {FIX}")
 
 
+def _keep_private(env_file: Path) -> None:
+    """キーを書くファイルは、自分の持ち物なら本人だけが読めるようにする。できなくても続ける。"""
+    with suppress(OSError):
+        info = os.lstat(env_file)
+        if hasattr(os, "getuid") and stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid():
+            os.chmod(env_file, 0o600)
+
+
 def save_env_path(typesafe_env: Path) -> Path:
     check_env_file(typesafe_env)
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(path.parent, 0o700)
-    payload = {"typesafe_env": str(typesafe_env.resolve())}
+    resolved = typesafe_env.resolve()
+    _keep_private(resolved)
+    payload = {"typesafe_env": str(resolved)}
     write_atomic(path, (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return path
 

@@ -8,7 +8,7 @@ NAME = "cursor"
 NOTES = """## Running in Cursor
 
 - `open` and `keep` use the network and Chrome. In a sandboxed terminal, ask to run them outside the sandbox.
-- They can take a minute, including starting the dedicated Chrome. Do not cut them off; wait until they finish.
+- They can take a minute, including waiting for Chrome. Do not cut them off; wait until they finish.
 """
 
 

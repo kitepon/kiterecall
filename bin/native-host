@@ -1,4 +1,0 @@
-#!/bin/sh
-set -eu
-PRODUCT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-exec "$PRODUCT_DIR/.venv/bin/python" -P -m kiterecall.native_host "$@"

@@ -7,7 +7,7 @@ from ..platforms import find_program
 NAME = "claude"
 NOTES = """## Running in Claude Code
 
-- `open` and `keep` can take a minute, including starting the dedicated Chrome. 
+- `open` and `keep` can take a minute, including waiting for Chrome. 
   Set the Bash tool `timeout` to 180000 and wait.
 """
 

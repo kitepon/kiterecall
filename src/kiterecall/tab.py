@@ -10,7 +10,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 import websockets
 
 from . import relay
-from .install import BrowserSetupError
+from .platforms import BrowserSetupError
 
 NAVIGATE_SECONDS = 30  # サイトが答えるまで
 LOAD_SECONDS = 15  # 答えたページが読めるまで
@@ -102,7 +102,7 @@ def _browser():
         with relay.open_socket(state, f"ab-{scope()}") as connection:
             yield _Cdp(connection)
     except (OSError, TimeoutError, ValueError, websockets.WebSocketException) as exc:
-        raise PageError(f"Cannot connect to the dedicated Chrome: {exc}") from exc
+        raise PageError(f"Cannot connect to Chrome: {exc}") from exc
 
 
 def _attach(cdp: _Cdp, target: str) -> str:
@@ -119,7 +119,10 @@ def _read(cdp: _Cdp, session: str, timeout: float = 30) -> tuple[dict, str]:
         raise PageError("Cannot read the page")
     url, title, text, ready = value
     # 値はページ側のスクリプトしだい。電話帳に書ける文字列にそろえる（切れた絵文字は ? になる）。
-    title, text = (v.encode("utf-8", "replace").decode() if isinstance(v, str) else "" for v in (title, text))
+    title, text = (
+        v[:limit].encode("utf-8", "replace").decode() if isinstance(v, str) else ""
+        for v, limit in ((title, 500), (text, 20000))
+    )
     return {"url": url, "title": title, "text": text}, ready if isinstance(ready, str) else ""
 
 

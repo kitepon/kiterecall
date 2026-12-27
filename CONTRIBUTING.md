@@ -4,12 +4,11 @@
 
 ## 開発環境
 
-Python 3.12、`uv`、Node.js、Gitを使います。
+Python 3.12、`uv`、Node.js、Gitを使います（Node.jsは読み取り式の試験とKiteTabに要ります）。
 
 ```sh
 uv sync --locked
 uv run pytest -q
-node --test tests/extension.test.mjs
 uv run ruff check .
 ```
 
@@ -23,7 +22,7 @@ Windowsでは `PYTHONUTF8=1` を付けてテストを実行してください。
 
 ## 変更の境界
 
-- Chrome履歴は拡張の正規APIから要求時だけ取得します。ブラウザ内部の履歴DBを直接読みません。
+- Chrome履歴は要求時だけ、`History` を本人専用の一時フォルダーへ写して読みます。元のファイルは開いて書き換えず、写しは読んだら消します。
 - URLは実際の電話帳または履歴候補から選び、推測で作りません。
 - KiteRecallはページを操作しません。操作は呼び出したAIが行い、`keep` で役立ったページだけを記録します。
 - KiteTabは公開の入口（CLI、接続先ファイル、CDPの口）だけを使います。

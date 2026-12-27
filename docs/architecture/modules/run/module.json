@@ -8,7 +8,7 @@
   "uses": [
     {
       "module": "chrome",
-      "port": "prepare, status, register, relay, move_data_dir, search, open_page, find_page, canonical"
+      "port": "relay, history status, search, open_page, find_page, canonical"
     },
     {
       "module": "harness-skill",

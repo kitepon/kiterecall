@@ -7,7 +7,7 @@ from ..platforms import find_program
 NAME = "grok"
 NOTES = """## Running in Grok Build
 
-- This can take a minute, including starting the dedicated Chrome. 
+- This can take a minute, including waiting for Chrome. 
   Set the command timeout to 3 minutes and wait until it finishes.
 """
 

@@ -67,3 +67,14 @@ def test_a_quoted_program_path_with_spaces_keeps_its_quotes(tmp_path: Path, quot
     env_file = tmp_path / "typesafe.env"
     env_file.write_text(f"TYPESAFE_ANSWER_COMMAND={quote}{program}{quote}\n", encoding="utf-8")
     assert settings.check_env_file(env_file)["TYPESAFE_ANSWER_COMMAND"] == f"{quote}{program}{quote}"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="ファイルの権限はmacOSとLinuxで確かめる")
+def test_install_makes_the_env_file_private(tmp_path: Path):
+    env_file = tmp_path / "typesafe.env"
+    env_file.write_text("TYPESAFE_API_KEY=x\n", encoding="utf-8")
+    env_file.chmod(0o644)
+    link = tmp_path / "link.env"
+    link.symlink_to(env_file)
+    settings.save_env_path(link)
+    assert env_file.stat().st_mode & 0o777 == 0o600

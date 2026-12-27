@@ -7,7 +7,7 @@
 
 **日本語** · [English](README.en.md) · [設計](docs/design.md)
 
-KiteRecallは、Gitプロジェクトの電話帳か専用Chromeの閲覧履歴から目的に合う入口ページを選び、背面のタブで開きます。ページの操作は呼び出したAIが行い、最後にもう一度呼ぶと、役立ったページを電話帳に残します。macOS・Windows・Linux向けで、Claude Code・Codex・Cursor・Grok Buildから呼べます。
+KiteRecallは、Gitプロジェクトの電話帳か普段使うChromeの閲覧履歴から目的に合う入口ページを選び、背面のタブで開きます。ページの操作は呼び出したAIが行い、最後にもう一度呼ぶと、役立ったページを電話帳に残します。macOS・Windows・Linux向けで、Claude Code・Codex・Cursor・Grok Buildから呼べます。
 
 **プレビュー版です。** 旧 `jev-bookmarks` の後継です。
 
@@ -29,7 +29,7 @@ kiterecall keep 'Example Domainのページを表示する' 'https://example.com
 ```mermaid
 flowchart LR
     A["目的文"] --> B["プロジェクトの電話帳"]
-    B -->|"候補がない"| C["専用Chromeの履歴"]
+    B -->|"候補がない"| C["Chromeの履歴"]
     B --> D["Jevが入口URLを選ぶ"]
     C --> D
     D --> E["背面のタブで開く"]
@@ -43,35 +43,41 @@ flowchart LR
 | --- | --- |
 | `open '<目的>'` | 入口を選んで背面のタブで開く。合うページが無ければ `no_entry`（タブは開かない） |
 | `keep '<目的>' '<URL>'` | そのURLを表示しているタブを読み、役立てば記録する。タブは閉じない |
-| `mcp` | 開いたタブ向けのMCPサーバー（`chrome-devtools-mcp`）を動かす。専用Chromeは最初の道具の呼び出しで起動する |
-| `ab <引数...>` | `agent-browser` のコマンドを実行する。必要なら専用Chromeを起動する |
+| `mcp` | 開いたタブ向けのMCPサーバー（`chrome-devtools-mcp`）を動かす |
+| `ab <引数...>` | `agent-browser` のコマンドを実行する。必要ならKiteTabの中継を起動する |
 | `install [--typesafe-env <ファイル>]` | この端末を設定する。省略すると、今か jev-bookmarks の設定が指す環境ファイルを使う |
-| `uninstall` | 中継・登録・設定・スキルを消す。専用プロファイルと電話帳は残る |
+| `uninstall` | 設定とスキルを消す。Chrome、共有の中継、電話帳は残る |
 | `harness install [harness...]` | `claude`・`codex`・`cursor`・`grok` にスキルを入れる（省略時は検出できた全部） |
 | `harness status` | 各ハーネスのスキルの状態を表示する |
-| `status` | 専用Chrome・履歴接続・中継の状態を表示する |
+| `status` | Chromeの履歴と中継の状態を表示する |
 | `list` | 電話帳を見る |
 | `forget <URL>` | 電話帳からURLを消す |
 
 ## 導入
 
-Python 3.12以上、`uv`、Git、Google Chrome、Node.js 22以上、[KiteTab](https://github.com/kitepon/kitetab) 0.1.1以上、[TypeSafe](https://docs.typesafe.ai/)のAPIキーが必要です。
+Python 3.12以上、`uv`、Git、Google Chrome、Node.js 22以上、[KiteTab](https://github.com/kitepon/kitetab) 0.1.2以上、[TypeSafe](https://docs.typesafe.ai/)のAPIキーが必要です。
 
 ```sh
-npm install -g kitetab
+npm install -g kitetab@latest
 git clone https://github.com/kitepon/kiterecall.git
 cd kiterecall
-uv sync --locked
-uv tool install --editable .
+uv export --locked --no-dev --no-emit-project -o .venv/constraints.txt
+uv tool install --editable . --constraints .venv/constraints.txt
 kiterecall install --typesafe-env /path/to/typesafe.env
 kiterecall harness install
 ```
 
-`typesafe.env` には `TYPESAFE_API_KEY` を書きます。キーを端末に置きたくない時は、代わりに `TYPESAFE_ANSWER_COMMAND` へコマンドを書くと、要求JSONを標準入力で渡し、TypeSafeの応答JSONを標準出力から受け取ります（両方あるときはコマンドを優先します）。このファイルはリポジトリに置かないでください。チェックアウトは拡張の読み込み元なので、そのまま残してください。
+`typesafe.env` には `TYPESAFE_API_KEY` を書きます。キーを端末に置きたくない時は、代わりに `TYPESAFE_ANSWER_COMMAND` へコマンドを書くと、要求JSONを標準入力で渡し、TypeSafeの応答JSONを標準出力から受け取ります（両方あるときはコマンドを優先します）。このファイルはリポジトリに置かないでください。
 
-`install` はNative Messaging hostを登録し、Google ChromeをKiteRecall専用のプロファイルで起動して、履歴拡張（権限は `history` と `nativeMessaging`）を読み込み、[KiteTab](https://github.com/kitepon/kitetab)の中継を起動します。専用Chromeは普段のChromeと履歴・ログイン状態を共有しないので、必要なサイトはこのウィンドウでログインしてください。
+KiteRecallは、普段使っているGoogle Chromeをそのまま使います。履歴もログイン状態もそのChromeのものです。一度だけ、Chromeで `chrome://inspect/#remote-debugging` を開いてリモートデバッグを有効にしてください。接続時にChromeが許可を求めたら「許可」を選びます。中継は[KiteTab](https://github.com/kitepon/kitetab)のもので、ほかのKiteTab利用者と共有します。
 
-MCPを使うエージェントには、次の登録を足します。普段のChrome向けの `kitetab mcp` とは別の登録です。
+| 環境変数 | 意味 |
+| --- | --- |
+| `KITETAB_CHROME_DIR` | Chromeのユーザーデータの場所（絶対パス）。省略時はOS標準の場所 |
+| `KITERECALL_CHROME_PROFILE` | 履歴を読むプロファイルのフォルダー名（例 `Profile 1`）。省略時は最後に使ったもの |
+| `KITETAB_STATE_FILE` | 中継の接続先ファイル（絶対パス） |
+
+MCPを使うエージェントには、次の登録を足します。`kitetab mcp` とは別の登録です。
 
 ```json
 {"command": "kiterecall", "args": ["mcp"]}
@@ -81,11 +87,12 @@ MCPを使うエージェントには、次の登録を足します。普段のCh
 
 ### jev-bookmarks からの移行
 
-以前の専用Chromeを閉じてから `kiterecall install` を実行すると、専用プロファイル（ログインと履歴）を引き継ぎます。プロジェクトの `jev-bookmark/` は、最初に使った時に `kiterecall/` へ移します。古いCLIは `uv tool uninstall jev-bookmarks` で消してください。`run` コマンドと `--browser-env` はなくなりました。
+`kiterecall install` は、以前の設定が指す環境ファイルを引き継ぎます。プロジェクトの `jev-bookmark/` は、最初に使った時に `kiterecall/` へ移します。古いCLIは `uv tool uninstall jev-bookmarks` で消してください。以前の専用Chromeのプロファイルは使いません（削除もしません）。`run` コマンドと `--browser-env` はなくなりました。
 
 ## 保存と外部送信
 
 - 電話帳は `<プロジェクトルート>/kiterecall/bookmarks.json` です。生成する `.gitignore` が中身をGitの対象から外します。目的文、URL（クエリを含む）、タイトル、時刻が残ります。
+- 履歴は、Chromeの `History` を一時フォルダーへ写して読み、読んだら消します。
 - TypeSafeへ送るのは、目的文、最大80件の候補のタイトルとホスト名・パス、`keep` の時のホスト名・パス・タイトル・表示文の先頭（最大1800文字）です。表示文ではメールアドレスとすべての数字の並びを伏せます。タイトルとパスはそのまま送ります。URLのクエリとフラグメントは送りません。
 - ページを操作するAIが読む内容は、そのAIとモデル提供者の間の扱いになります。
 
