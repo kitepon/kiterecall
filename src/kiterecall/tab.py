@@ -14,9 +14,10 @@ from .install import BrowserSetupError
 
 LOAD_SECONDS = 15
 _SCOPE = re.compile(r"(?!-)[A-Za-z0-9_-]{1,48}")
+# document.title などは name 属性を持つ form や img に隠されるので、Document.prototype から読む。
 _READ = (
-    "[location.href, document.title, (document.body ? document.body.innerText : '').slice(0, 20000),"
-    " document.readyState]"
+    "(() => { const own = (name) => Reflect.get(Document.prototype, name, document);"
+    " return [location.href, own('title'), (own('body')?.innerText ?? '').slice(0, 20000), own('readyState')]; })()"
 )
 
 

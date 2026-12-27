@@ -35,7 +35,10 @@ def test_key_is_not_echoed_in_errors(monkeypatch):
 
 @pytest.mark.parametrize(
     "value",
-    ['"/p/my judge.py" --mode x', "'/p/my judge.py' --mode 'x y'", "sh -c 'cat -'", '"a" "b"'],
+    [
+        '"/p/my judge.py" --mode x', "'/p/my judge.py' --mode 'x y'", "sh -c 'cat -'", '"a" "b"',
+        '"python3 -c \\"print(1)\\""',
+    ],
 )
 def test_quotes_inside_a_command_are_kept(tmp_path: Path, value: str):
     env_file = tmp_path / "typesafe.env"
