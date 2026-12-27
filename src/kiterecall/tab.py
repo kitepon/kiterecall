@@ -56,6 +56,7 @@ class _Cdp:
     def __init__(self, connection):
         self.connection = connection
         self.last = 0
+        self.answered = False  # Chromeから一度でも返事か知らせが届いたか
         self.alert_session: str | None = None  # このセッションの alert は、その場で閉じる
 
     def _send(self, method: str, params: dict | None, session: str | None) -> int:
@@ -73,6 +74,10 @@ class _Cdp:
         deadline = time.monotonic() + timeout
         while True:
             reply = json.loads(self.connection.recv(timeout=max(0, deadline - time.monotonic())))
+            # 中継がChromeを失った時の返事。OSError なので、open_page の読取の繰り返しに飲まれず _browser へ届く。
+            if reply.get("error", {}).get("message") == "upstream closed":
+                raise ConnectionError("upstream closed")
+            self.answered = True
             if "id" not in reply:
                 self._close_alert(reply)
             if reply.get("id") != request_id:
@@ -92,10 +97,15 @@ class _Cdp:
             self._send("Page.handleJavaScriptDialog", {"accept": False}, self.alert_session)
 
 
-def _why_no_chrome(exc: Exception) -> str:
+def _why_no_chrome(exc: Exception, answered: bool = False) -> str:
     """中継が閉じた理由と返事の時間切れを、利用者が次にすることの分かる文にする。"""
+    if answered:
+        return (
+            "Lost the connection to Google Chrome, or Chrome stopped answering."
+            " Check that Google Chrome is open and run the command again."
+        )
     received = exc.rcvd if isinstance(exc, websockets.ConnectionClosed) else None
-    reason = received.reason if received else ""
+    reason = received.reason if received else (str(exc) if isinstance(exc, ConnectionError) else "")
     setting = "chrome://inspect/#remote-debugging"
     if reason.startswith("ENOENT DevToolsActivePort"):
         return f"Remote debugging is off. Open Google Chrome, turn it on at {setting}, then click Allow when asked."
@@ -119,12 +129,14 @@ def _browser():
     state = relay.read_state()
     if state is None:
         raise PageError("No KiteTab relay endpoint")
+    cdp = None
     try:
         # "ab-" は kitetab の ab と mcp --scope が使う区画で、切断してもタブが残る。
         with relay.open_socket(state, f"ab-{scope()}") as connection:
-            yield _Cdp(connection)
+            cdp = _Cdp(connection)
+            yield cdp
     except (OSError, TimeoutError, ValueError, websockets.WebSocketException) as exc:
-        raise PageError(_why_no_chrome(exc)) from exc
+        raise PageError(_why_no_chrome(exc, answered=bool(cdp and cdp.answered))) from exc
 
 
 def _attach(cdp: _Cdp, target: str) -> str:

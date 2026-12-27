@@ -110,7 +110,8 @@ No state is carried between calls except the Chrome tab and the phonebook.
 | keep: FIND | no tab with that URL | `PageError`; nothing saved |
 | keep: JUDGE | p >= 0.75 / below | SAVE / END saved:false |
 | keep: JUDGE, SAVE | TypeSafe / lock / I/O error | error; old phonebook intact; tab stays, rerun |
-| open: OPEN, keep: FIND | Chrome cannot be reached: the relay closes with a reason, or no answer in 30 s | `PageError`: the cause and the next step when known (open Chrome, turn on chrome://inspect/#remote-debugging, click Allow, macOS Privacy & Security), else the relay's reason; nothing saved |
+| open: OPEN, keep: FIND | Chrome cannot be reached before any reply: the relay closes with a reason, or no answer in 30 s | `PageError`: the cause and the next step when known (open Chrome, turn on chrome://inspect/#remote-debugging, click Allow, macOS Privacy & Security), else the relay's reason; nothing saved |
+| open: OPEN, keep: FIND | after a reply from Chrome, the connection is lost (the relay closes for any reason, or answers `upstream closed`), or a command other than the navigation and the page reading of `open` gets no answer in 30 s | `PageError`: the connection was lost or Chrome stopped answering; check that Chrome is open and run again (never the Allow prompt); nothing saved. `open` tries to close its new tab (at most 2 s); if Chrome is still running, the tab may remain |
 | any | killed | the tab may remain; visible to the scope, closed by the agent tool |
 
 ### 5.2 Shared relay (probed on every call, never stored)
