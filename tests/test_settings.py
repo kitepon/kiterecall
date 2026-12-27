@@ -43,6 +43,13 @@ def test_quotes_inside_a_command_are_kept(tmp_path: Path, value: str):
     assert settings.check_env_file(env_file)["TYPESAFE_ANSWER_COMMAND"] == value
 
 
+@pytest.mark.parametrize("filler", ["a" * 300, "判" * 100])
+def test_a_quoted_command_longer_than_a_file_name_is_read(tmp_path: Path, filler: str):
+    env_file = tmp_path / "typesafe.env"
+    env_file.write_text(f'TYPESAFE_ANSWER_COMMAND="judge {filler}"\n', encoding="utf-8")
+    assert settings.check_env_file(env_file)["TYPESAFE_ANSWER_COMMAND"] == f"judge {filler}"
+
+
 @pytest.mark.parametrize(("value", "read"), [('"k"', "k"), ("'k'", "k"), ('"sh -c \'cat -\'"', "sh -c 'cat -'")])
 def test_one_enclosing_quote_pair_and_bom_are_removed(tmp_path: Path, value: str, read: str):
     env_file = tmp_path / "typesafe.env"

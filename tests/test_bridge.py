@@ -49,6 +49,10 @@ def test_native_bridge_round_trip_with_extension_response(tmp_path: Path, monkey
         process.wait(timeout=5)
         assert process.returncode == 0, process.stderr.read().decode()
     assert not history_bridge.available()
+    if sys.platform != "win32":  # Windowsの名前付きパイプはフォルダーを持たない
+        from kiterecall.platforms import posix
+
+        assert not posix.socket_path(tmp_path).parent.exists()
 
 
 def test_native_host_refuses_a_foreign_extension(tmp_path: Path, monkeypatch):

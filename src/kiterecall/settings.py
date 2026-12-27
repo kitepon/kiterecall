@@ -1,6 +1,5 @@
 import json
 import os
-import re
 from pathlib import Path
 
 from . import platforms
@@ -20,8 +19,8 @@ def _unquote(value: str) -> str:
     if quote in ('"', "'") and len(value) > 1 and value.endswith(quote):
         inner = value[1:-1]
         # 空白を含む実在のファイルを囲む引用符は、コマンドの引数分けに要るので残す。
-        path_with_space = " " in inner and Path(inner).is_file()
-        if not path_with_space and not re.search(rf"(?<!\\){quote}", inner):
+        path_with_space = " " in inner and os.path.isfile(inner)  # 長すぎる名前でも例外にならない
+        if not path_with_space and quote not in inner:
             return inner
     return value
 
