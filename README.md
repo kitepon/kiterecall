@@ -73,7 +73,7 @@ KiteRecallは、普段使っているGoogle Chromeをそのまま使います。
 
 | 環境変数 | 意味 |
 | --- | --- |
-| `KITETAB_CHROME_DIR` | Chromeのユーザーデータの場所（絶対パス）。省略時はOS標準の場所 |
+| `KITETAB_CHROME_DIR` | Chromeのユーザーデータの場所（絶対パス）。省略時はOS標準の場所。動いている共有の中継は、起動した時のChromeを使い続けます。値を変えたら、MCPの登録など `kiterecall` を起動するすべての所で同じ値にし、起動中の `kiterecall mcp` を開き直してから、`kitetab relay` のプロセスを終了するかPCを再起動してください（次のコマンドが新しい値で起動します）。KiteTabをサービスとして入れている時は、同じ値でKiteTabのインストーラーをもう一度実行します |
 | `KITERECALL_CHROME_PROFILE` | 履歴を読むプロファイルのフォルダー名（例 `Profile 1`）。省略時は最後に使ったもの |
 | `KITETAB_STATE_FILE` | 中継の接続先ファイル（絶対パス） |
 
