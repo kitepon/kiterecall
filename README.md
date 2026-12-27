@@ -61,8 +61,8 @@ Python 3.12以上、`uv`、Git、Google Chrome、Node.js 22以上、[KiteTab](ht
 npm install -g kitetab@latest
 git clone https://github.com/kitepon/kiterecall.git
 cd kiterecall
-uv export --locked --no-dev --no-emit-project -o .venv/constraints.txt
-uv tool install --editable . --constraints .venv/constraints.txt
+uv export --locked --no-dev --no-emit-project -o dist/constraints.txt
+uv tool install --editable . --constraints dist/constraints.txt
 kiterecall install --typesafe-env /path/to/typesafe.env
 kiterecall harness install
 ```

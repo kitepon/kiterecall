@@ -44,6 +44,8 @@ class FakeRelay:
         self.dismissed: list[dict] = []
         self.closed: list[str] = []
         self.navigate_seconds = 0.0  # サイトが答えるまでの時間
+        self.refusal: str | None = None  # Chromeへつなげない時に中継が閉じる理由
+        self.silent = False  # 利用者が許可の確認に答えていない
 
     def handle(self, connection):
         if connection.request.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -52,6 +54,10 @@ class FakeRelay:
         self.paths.append(path)
         if path.startswith("_probe/"):
             return connection.close(1000)
+        if self.refusal:
+            return connection.close(1011, self.refusal)
+        if self.silent:
+            return list(connection)
         held = None  # ダイアログや固まったページで、返事を止めている読取
         for raw in connection:
             message = json.loads(raw)
@@ -114,6 +120,31 @@ def test_open_and_find_a_tab_through_the_relay(fake: FakeRelay):
     with pytest.raises(tab.PageError, match="No tab shows"):
         tab.find_page("https://example.com/other")
     assert set(fake.paths) == {"ab-kiterecall"}
+
+
+# 理由の文字列は kitetab の relay.mjs が閉じる時に送るもの。
+@pytest.mark.parametrize(
+    ("refusal", "said"),
+    [
+        ("upstream error: connect ECONNREFUSED 127.0.0.1:9222", "is not running"),
+        ("ENOENT DevToolsActivePort: open Chrome, go to chrome://inspect/#remote-debugging and turn remote", "is off"),
+        ("upstream error: Unexpected server response: 403", '"Allow remote debugging?"'),
+        ("upstream closed", '"Allow remote debugging?"'),
+        (None, '"Allow remote debugging?"'),  # 答えないまま時間切れ
+        ("EPERM reading DevToolsActivePort: allow this node to access Chrome's data (macOS privacy sett", "Privacy &"),
+        ("EACCES reading DevToolsActivePort: allow this node to access Chrome's data (macOS privacy set", "(EACCES)"),
+        ("Chrome restarted", "Cannot connect to Chrome: Chrome restarted"),
+    ],
+)
+@pytest.mark.parametrize("use", [tab.open_page, tab.find_page])
+def test_a_chrome_that_cannot_be_reached_says_what_to_do(fake: FakeRelay, monkeypatch, use, refusal, said):
+    fake.refusal, fake.silent = refusal, refusal is None
+    monkeypatch.setattr(tab._Cdp.__call__, "__defaults__", (None, None, 0.2))
+    with pytest.raises(tab.PageError) as caught:
+        use("https://example.com")
+    message = str(caught.value)
+    assert said in message
+    assert "1011" not in message and "upstream" not in message
 
 
 @pytest.mark.parametrize(
