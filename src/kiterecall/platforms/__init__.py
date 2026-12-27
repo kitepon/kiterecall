@@ -12,6 +12,7 @@
 - ``chrome_executable()``: OS標準の方法で導入されたChromeの実行ファイル
 - ``launch_detached(command, window)``: 呼び出し元が終わっても残るプロセスを起動する。``window`` は画面を持つか
 - ``serve(data_dir, answer, pump)``: 同じユーザー専用の接続を開き、``pump()`` が戻るまで ``answer`` で答える
+- ``remove_ipc_dir(data_dir)``: ``serve`` の接続用フォルダーを、空なら消す（フォルダーを残さないOSは何もしない）
 - ``ask(data_dir, request)``: その接続へ要求を一つ送り、応答を返す。失敗は ``ConnectionError`` か ``TimeoutError``
 - ``program_suffixes(name)``: ``find_program`` が名前の後ろに試す拡張子
 - ``split_command(line)``: コマンドの1行を引数に分ける

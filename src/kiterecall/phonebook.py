@@ -81,6 +81,8 @@ def read(path: Path | None = None) -> list[dict]:
         or not isinstance(item.get("goal"), str)
         or not isinstance(item.get("url"), str)
         or not _valid_url(item["url"])
+        or not isinstance(item.get("title", ""), str)
+        or not isinstance(item.get("useful_at", ""), str)
         for item in data
     ):
         raise PhonebookError("The phonebook format is invalid")

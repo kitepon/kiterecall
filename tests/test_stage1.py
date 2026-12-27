@@ -158,7 +158,13 @@ def test_mcp_answers_a_tool_call_that_cannot_be_prepared(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "content", [b'[{"goal": "g", "url": "http://[x/"}]', "日本語".encode("cp932"), b"{"]
+    "content",
+    [b'[{"goal": "g", "url": "http://[x/"}]', "日本語".encode("cp932"), b"{"]
+    + [
+        f'[{{"goal": "g", "url": "https://example.com/", "{key}": {value}}}]'.encode()
+        for key in ("title", "useful_at")
+        for value in ("123", "null", "true", "[]")
+    ],
 )
 def test_an_unreadable_phonebook_is_a_json_error(tmp_path, monkeypatch, capsys, content):
     (tmp_path / ".git").mkdir()
