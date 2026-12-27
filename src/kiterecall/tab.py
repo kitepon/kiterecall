@@ -164,7 +164,8 @@ def _read(cdp: _Cdp, session: str, timeout: float = 30) -> tuple[dict, str]:
     except TimeoutError as exc:
         raise PageError(
             f"Cannot read the page: it did not answer within {int(timeout)} s (its script may be stuck, or a dialog may"
-            " be open). Close any dialog or reload the tab in Chrome, then run the command again."
+            " be open). Close any dialog and run the command again. If the page is stuck, close its tab, open the page"
+            " again with KiteRecall, then run the command again."
         ) from exc
     except PageError as exc:
         raise PageError(_UNREADABLE) from exc
@@ -250,5 +251,6 @@ def find_page(url: str) -> dict:
             if canonical(page["url"]) == wanted:
                 return page
     raise PageError(
-        f"No tab shows this URL (scope {scope()}): {wanted}. Use the tab's current URL, or open the page again."
+        f"No tab shows this URL (scope {scope()}): {wanted}. Use the tab's current URL, or open the page again"
+        " with KiteRecall."
     )

@@ -132,7 +132,7 @@ def test_open_and_find_a_tab_through_the_relay(fake: FakeRelay):
     assert fake.tabs[target] == "https://example.com/"
     assert page == {"url": "https://example.com/", "title": "Title", "text": "Body text"}
     assert tab.find_page("https://example.com") == page
-    with pytest.raises(tab.PageError, match="No tab shows"):
+    with pytest.raises(tab.PageError, match="No tab shows.*open the page again with KiteRecall"):
         tab.find_page("https://example.com/other")
     assert set(fake.paths) == {"ab-kiterecall"}
 
@@ -193,7 +193,8 @@ def test_a_page_that_does_not_answer_the_read_names_the_stuck_script(fake: FakeR
     fake.hung = {"Runtime.evaluate"}
     message = _found(fake, monkeypatch)
     assert message.startswith("Cannot read the page: it did not answer within 1 s")
-    assert "stuck" in message and "dialog" in message and "reload the tab" in message
+    assert "stuck" in message and "dialog" in message
+    assert "close its tab" in message and "open the page again with KiteRecall" in message
     assert fake.detached == ["T1"]
 
 
