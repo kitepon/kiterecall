@@ -119,20 +119,20 @@ def test_rows_still_in_the_wal_are_read_without_touching_the_profile():
 
 
 def test_a_hot_rollback_journal_is_rolled_back_on_the_copy():
-    database = _history(rows=(_row("https://example.com/committed"),))
+    database = _history(rows=tuple(_row(f"https://example.com/{n}", "committed") for n in range(300)))
+    # cache_size=1 で、書きかけの行が本体のファイルへあふれる。巻き戻せるのは -journal だけ。
     crash = (
         "import os, sqlite3, sys\n"
         "c = sqlite3.connect(sys.argv[1], isolation_level=None)\n"
         "c.execute('PRAGMA cache_size = 1'); c.execute('BEGIN')\n"
-        "c.execute('DELETE FROM urls')\n"
-        "for n in range(3000): c.execute('INSERT INTO urls(url, title, hidden) VALUES (?, ?, 0)',"
-        " (f'https://example.com/uncommitted/{n}', 'x' * 200))\n"
+        "c.execute('UPDATE urls SET title = ?', ('uncommitted' + 'x' * 400,))\n"
         "os._exit(0)\n"
     )
     subprocess.run([sys.executable, "-c", crash, str(database)], check=True)
     assert Path(f"{database}-journal").stat().st_size > 0
+    assert b"uncommitted" in database.read_bytes()
     before = _snapshot_of_files(database.parent)
-    assert _urls() == ["https://example.com/committed"]
+    assert {item["title"] for item in history.search("goal")} == {"committed"}
     assert _snapshot_of_files(database.parent) == before
 
 

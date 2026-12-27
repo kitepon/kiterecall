@@ -64,7 +64,7 @@ Sent to TypeSafe: goal, candidate title + host/path, observed host/path + title 
 | `mcp --help\|--version`, `ab --help\|--version` | this CLI's own usage / version | works before `install`; starts nothing |
 | `install [--typesafe-env FILE]` | `{status: installed, settings, browser}`; saves the env file path, makes the file `0600` when it is the caller's own regular file, removes an older private relay. Without the option the `typesafe_env` of the current `settings.json`, else of the jev-bookmarks one, is reused | `BrowserSetupError` (no file known, unreadable, or defining neither `TYPESAFE_API_KEY` nor `TYPESAFE_ANSWER_COMMAND`): nothing is written; rerun is safe |
 | `uninstall` | `{status: uninstalled, removed_skills, kept}`; section 7 | idempotent |
-| `status` | `{browser: {chrome_user_data_dir, profile, history_readable, remote_debugging_enabled, relay_state_file, relay_running}, harnesses}`; `remote_debugging_enabled` = `DevToolsActivePort` is a file | `BrowserSetupError` for a relative `KITETAB_*` path |
+| `status` | `{browser: {chrome_user_data_dir, profile, history_readable, remote_debugging_enabled, relay_state_file, relay_running}, harnesses}`; `remote_debugging_enabled` = `DevToolsActivePort` is a file; `chrome_user_data_dir` is this call's directory, not necessarily the running relay's | `BrowserSetupError` for a relative `KITETAB_*` path |
 | `list`, `forget <url>`, `harness install\|status` | `forget` compares both sides canonicalized as `keep` does | `{status: error, code, message}` |
 
 Every failure the CLI reports is `{status: error, code, message}` with exit 1, including a broken or unreadable `settings.json` / env file (the message names `kiterecall install --typesafe-env`). Help, messages and the managed skill are in English.
@@ -110,19 +110,21 @@ No state is carried between calls except the Chrome tab and the phonebook.
 | keep: FIND | no tab with that URL | `PageError`; nothing saved |
 | keep: JUDGE | p >= 0.75 / below | SAVE / END saved:false |
 | keep: JUDGE, SAVE | TypeSafe / lock / I/O error | error; old phonebook intact; tab stays, rerun |
+| open: OPEN, keep: FIND | Chrome cannot be reached: the relay closes with a reason, or no answer in 30 s | `PageError`: the cause and the next step when known (open Chrome, turn on chrome://inspect/#remote-debugging, click Allow, macOS Privacy & Security), else the relay's reason; nothing saved |
 | any | killed | the tab may remain; visible to the scope, closed by the agent tool |
 
 ### 5.2 Shared relay (probed on every call, never stored)
 
 | State | Event | Next |
 |---|---|---|
-| UP (the probe is answered with the right proof) | ensure | unchanged |
+| UP (the probe is answered with the right proof) | ensure | unchanged; the relay keeps the Chrome user data directory it was started with. When this call's directory (5.3) differs, history is read from this call's and tabs open in the relay's, without an error, until the relay is replaced: the `kitetab relay` process ends (or a reboot) and the next KiteRecall command starts it with that command's value; a KiteTab service is installed again with the new value |
 | DOWN, `kitetab` missing | ensure | `BrowserSetupError` |
 | DOWN (no file, no answer, wrong or missing proof) | ensure | under a lock next to the endpoint file (30 s), probed again inside: a file with `url` + `token` but no `proofKey` gets a best-effort shutdown; the file is deleted; `kitetab relay` starts detached on 9223, or on 0 when 9223 is taken |
 | STARTING | the new file has no `proofKey` (`kitetab` older than 0.1.2) | best-effort shutdown, file deleted, `BrowserSetupError` naming the upgrade |
 | STARTING | no proven answer in 10 s | `BrowserSetupError` with the command to run by hand |
 | UP | Chrome restarts, or remote debugging is off | the relay stays up; the next client connects again. Chrome may ask the user to **Allow** |
 | UP | `install` / `uninstall` | unchanged: the shared relay is never stopped |
+| UP, restarted after the tab was opened | keep | the old tab stays open in Chrome but belongs to no scope (the operation tools do not see it either): `PageError` (no tab shows this URL), nothing saved; open the URL again in this scope |
 | any | reboot | DOWN; the next command starts it with new secrets |
 
 The relay is detached from the caller and gets no `TYPESAFE_*`. linux: `systemd-run --user` passing `PATH`, `KITERECALL_HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `KITETAB_CHROME_DIR`, `KITETAB_STATE_FILE`, else a new session. windows: WMI with a hidden window, the `.cmd` shim through `cmd.exe /d /s /c` (full path, section 8). macOS: new session.
@@ -168,7 +170,7 @@ Successor of `jev-bookmarks`. Kept for its users: `TYPESAFE_*`, the `typesafe_en
 | managed `jev-bookmarks` skill | `harness install` / `uninstall` | removed only when it carries our old marker |
 | `data_dir/relay/` (private relay of an earlier preview) | `install` / `uninstall` | best-effort shutdown of that relay, folder deleted |
 
-The dedicated profiles of earlier versions (`chrome-profile` in the old or new data directory) are neither moved nor read nor deleted.
+The dedicated profiles of earlier versions (`chrome-profile` in the old or new data directory) are neither moved nor read nor deleted. On Windows an earlier `jev-bookmarks` install also leaves the registry key `HKCU\Software\Google\Chrome\NativeMessagingHosts\ai.jevbookmarks.history`. Only the extension in that dedicated Chrome used it; KiteRecall neither reads nor deletes it, and it can be deleted once `jev-bookmarks` is uninstalled.
 
 `uninstall` removes `settings.json`, the private relay folder above and the managed `SKILL.md` files. It keeps Chrome, the shared relay, `~/.config/kitetab` and every phonebook. MCP registrations and the npm packages are the user's to remove.
 

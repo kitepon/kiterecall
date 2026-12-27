@@ -69,7 +69,7 @@ kiterecall harness install
 
 `typesafe.env` holds `TYPESAFE_API_KEY`, or `TYPESAFE_ANSWER_COMMAND` (request JSON on stdin, response JSON on stdout) to keep the key off the machine.
 
-KiteRecall uses the Google Chrome you already use, with its history and sign-ins. Once, open `chrome://inspect/#remote-debugging` and turn remote debugging on; click **Allow** when Chrome asks. The relay is KiteTab's and is shared with other KiteTab users. `KITETAB_CHROME_DIR` (absolute path) names another Chrome user data directory, `KITERECALL_CHROME_PROFILE` the profile folder whose history is read (default: the last used one), `KITETAB_STATE_FILE` the relay's endpoint file.
+KiteRecall uses the Google Chrome you already use, with its history and sign-ins. Once, open `chrome://inspect/#remote-debugging` and turn remote debugging on; click **Allow** when Chrome asks. The relay is KiteTab's and is shared with other KiteTab users. `KITETAB_CHROME_DIR` (absolute path) names another Chrome user data directory. A running shared relay keeps the Chrome it was started with. After changing the value, set it everywhere `kiterecall` is started (MCP registrations included), restart any running `kiterecall mcp`, then end the `kitetab relay` process or reboot; the next command starts it with the new value. If KiteTab is installed as a service, run its installer again with the same value. `KITERECALL_CHROME_PROFILE` names the profile folder whose history is read (default: the last used one), `KITETAB_STATE_FILE` the relay's endpoint file.
 
 MCP registration: `{"command": "kiterecall", "args": ["mcp"]}`. Agents sharing a scope see each other's tabs; set `KITETAB_SCOPE` to separate them.
 

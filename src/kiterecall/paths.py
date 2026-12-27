@@ -25,7 +25,7 @@ def env_path(name: str) -> Path | None:
 
 
 def chrome_user_data_dir() -> Path:
-    """普段使うChromeのユーザーデータの場所。中継と履歴が同じ場所を見る。"""
+    """普段使うChromeのユーザーデータの場所。履歴の読取と新規中継の起動に使う（既に動いている共有中継は起動時の場所を使い続ける）。"""
     chosen = env_path("KITETAB_CHROME_DIR")
     if chosen:
         return chosen

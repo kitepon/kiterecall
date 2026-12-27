@@ -243,6 +243,22 @@ def test_the_probe_reaches_the_relay_that_proves_itself(fake: FakeRelay):
     assert fake.paths == ["_probe/close"]
 
 
+def test_every_connection_sends_a_new_nonce():
+    nonces = []
+    prove = _proof(bytes.fromhex(PROOF_KEY))
+
+    def record(connection, request, response):
+        nonces.append(request.headers["X-KiteTab-Nonce"])
+        prove(connection, request, response)
+
+    with serve(FakeRelay().handle, "127.0.0.1", 0, process_response=record) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        _write_state(server.socket.getsockname()[1], proofKey=PROOF_KEY)
+        assert relay.running() and relay.running()
+        server.shutdown()
+    assert len(set(nonces)) == 2
+
+
 def _close(connection):
     connection.close(1000)
 
@@ -252,8 +268,19 @@ def _send_a_frame(connection):
     time.sleep(1)
 
 
+def _proof_twice(connection, request, response):
+    # Headers への代入は追加になる。正しい証明でも、二つあれば受け付けない。
+    for _ in range(2):
+        _proof(bytes.fromhex(PROOF_KEY))(connection, request, response)
+    assert len(response.headers.get_all("X-KiteTab-Proof")) == 2
+
+
 @pytest.mark.parametrize("handler", [_close, _send_a_frame])
-@pytest.mark.parametrize("prove", [None, _proof(TOKEN.encode()), _proof(b"wrong")], ids=["none", "token", "wrong"])
+@pytest.mark.parametrize(
+    "prove",
+    [None, _proof(TOKEN.encode()), _proof(b"wrong"), _proof_twice],
+    ids=["none", "token", "wrong", "twice"],
+)
 def test_a_listener_without_the_proof_key_is_not_the_relay(handler, prove):
     with serve(handler, "127.0.0.1", 0, process_response=prove) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
