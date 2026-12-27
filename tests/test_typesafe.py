@@ -39,7 +39,9 @@ def test_email_masking_matches_the_single_expression_it_replaces():
 
 
 @pytest.mark.parametrize("text", ["判" * 20000, "a" * 20000, "判" * 20000 + "@", "a" * 20000 + "@a.jp",
-                                  "判@" * 10000, "a@" * 10000])
+                                  "判@" * 10000, "a@" * 10000],
+                         # 長い本文を試験名にしない。Windowsは32,767文字を超える環境変数を作れない。
+                         ids=["cjk", "ascii", "cjk-at", "ascii-email", "cjk-ats", "ascii-ats"])
 def test_masking_a_long_unbroken_text_is_fast(text):
     started = time.monotonic()
     typesafe._mask(text)
