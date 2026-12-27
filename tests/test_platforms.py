@@ -1,5 +1,6 @@
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -192,7 +193,13 @@ def test_the_answer_command_can_prompt_on_the_terminal(tmp_path):
     try:
         driver = _answer_driver(tmp_path, ["sh", "-c", "read secret </dev/tty && echo got-$secret"], terminal)
         os.write(main, b"word\n")
-        assert driver.wait(timeout=15) == 0
+        # macOSは端末の出力（入力の写し）が読まれるまで、セッションリーダーを終了させない。
+        deadline = time.monotonic() + 15
+        while driver.poll() is None:
+            assert time.monotonic() < deadline
+            if select.select([main], [], [], 0.05)[0]:
+                os.read(main, 1024)
+        assert driver.returncode == 0
         assert (tmp_path / "answer").read_text() == "got-word\n"
     finally:
         os.close(main)
