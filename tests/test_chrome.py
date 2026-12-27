@@ -22,7 +22,7 @@ def launched(monkeypatch) -> list:
 
     def launch(command):
         commands.append(command)
-        relay.state_file().write_text(_state(proofKey=KEY), encoding="utf-8")
+        relay.state_file().write_text(_state(proofKey=KEY, version="0.1.3"), encoding="utf-8")
 
     monkeypatch.setattr(relay.platforms.current(), "launch_detached", launch)
     monkeypatch.setattr(relay, "running", lambda: bool(commands))
@@ -75,7 +75,12 @@ def test_relay_without_kitetab_says_how_to_install(monkeypatch):
         relay.ensure()
 
 
-@pytest.mark.parametrize("content, asked", [(_state(), 1), (_state(proofKey=KEY), 0), ("{", 0)])
+OLD = [_state(), _state(proofKey=KEY), _state(proofKey=KEY, version="0.1.2")]
+
+
+@pytest.mark.parametrize(
+    "content, asked", [*((state, 1) for state in OLD), (_state(proofKey=KEY, version="0.1.3"), 0), ("{", 0)]
+)
 def test_only_an_older_relay_is_asked_to_stop_before_a_start(launched, monkeypatch, content, asked):
     stopped = []
     monkeypatch.setattr(relay, "_shutdown_unverified", stopped.append)
@@ -85,13 +90,14 @@ def test_only_an_older_relay_is_asked_to_stop_before_a_start(launched, monkeypat
     assert len(stopped) == asked and len(launched) == 1
 
 
-def test_an_older_kitetab_is_stopped_and_named(launched, monkeypatch):
+@pytest.mark.parametrize("written", OLD)
+def test_an_older_kitetab_is_stopped_and_named(launched, monkeypatch, written):
     stopped = []
     monkeypatch.setattr(relay, "_shutdown_unverified", stopped.append)
     monkeypatch.setattr(relay, "running", lambda: False)
     monkeypatch.setattr(relay.platforms.current(), "launch_detached",
-                        lambda command: relay.state_file().write_text(_state(), encoding="utf-8"))
-    with pytest.raises(platforms.BrowserSetupError, match=r"kitetab 0\.1\.2 or newer"):
+                        lambda command: relay.state_file().write_text(written, encoding="utf-8"))
+    with pytest.raises(platforms.BrowserSetupError, match=r"kitetab 0\.1\.3 or newer"):
         relay.ensure()
     assert len(stopped) == 1 and not relay.state_file().exists()
 

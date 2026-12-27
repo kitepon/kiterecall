@@ -77,7 +77,7 @@ Registration for MCP agents (no paths, no token): `{"command": "kiterecall", "ar
 
 ## 4. KiteTab ports used
 
-KiteRecall needs `kitetab` 0.1.2 or newer. The relay is shared with every other KiteTab client of this user.
+KiteRecall needs `kitetab` 0.1.3 or newer (the endpoint file carries `version`). The relay is shared with every other KiteTab client of this user.
 
 | Port | Contract KiteRecall relies on |
 |---|---|
@@ -123,8 +123,8 @@ No state is carried between calls except the Chrome tab and the phonebook.
 |---|---|---|
 | UP (the probe is answered with the right proof) | ensure | unchanged; the relay keeps the Chrome user data directory it was started with. When this call's directory (5.3) differs, history is read from this call's and tabs open in the relay's, without an error, until the relay is replaced: the `kitetab relay` process ends (or a reboot) and the next KiteRecall command starts it with that command's value; a KiteTab service is installed again with the new value |
 | DOWN, `kitetab` missing | ensure | `BrowserSetupError` |
-| DOWN (no file, no answer, wrong or missing proof) | ensure | under a lock next to the endpoint file (30 s), probed again inside: a file with `url` + `token` but no `proofKey` gets a best-effort shutdown; the file is deleted; `kitetab relay` starts detached on 9223, or on 0 when 9223 is taken |
-| STARTING | the new file has no `proofKey` (`kitetab` older than 0.1.2) | best-effort shutdown, file deleted, `BrowserSetupError` naming the upgrade |
+| DOWN (no file, no answer, wrong or missing proof) | ensure | under a lock next to the endpoint file (30 s), probed again inside: a file with `url` + `token` but no `proofKey`, or with no `version` or one older than 0.1.3, gets a best-effort shutdown; the file is deleted; `kitetab relay` starts detached on 9223, or on 0 when 9223 is taken |
+| STARTING | the new file has no `proofKey`, no `version`, or one older than 0.1.3 (`kitetab` older than 0.1.3) | best-effort shutdown, file deleted, `BrowserSetupError` naming the upgrade |
 | STARTING | no proven answer in 10 s | `BrowserSetupError` with the command to run by hand |
 | UP | Chrome restarts, or remote debugging is off | the relay stays up; the next client connects again. Chrome may ask the user to **Allow** |
 | UP | `install` / `uninstall` | unchanged: the shared relay is never stopped |
@@ -162,7 +162,7 @@ Ranking: one row per scheme, host with non-default port and path (newest kept); 
 | harness-skill | `harnesses/` | the managed skill: install, status, uninstall |
 | system | `paths`, `platforms/` | data and Chrome directories, OS differences, `copy_sqlite_file`, `launch_detached`, `find_program`, `command_line`, `run_bounded` (the answer command: a timeout or interrupt kills its process tree; on macOS / Linux a descendant whose parent has already exited, or any grandchild when `ps` is unavailable, can remain; returns within the timeout + <=2 s `ps` + <=2 s drain) |
 
-External prerequisites: Node.js 22+ and `npm install -g kitetab` (0.1.2 or newer; it pins `agent-browser` and `chrome-devtools-mcp`).
+External prerequisites: Node.js 22+ and `npm install -g kitetab` (0.1.3 or newer; it pins `agent-browser` and `chrome-devtools-mcp`).
 
 ## 7. Earlier versions and uninstall
 

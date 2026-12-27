@@ -28,7 +28,7 @@ def _proof(key: bytes):
 
 def _write_state(port: int, **extra) -> None:
     relay.state_file().parent.mkdir(parents=True, exist_ok=True)
-    state = {"url": f"ws://127.0.0.1:{port}/devtools/browser", "token": TOKEN, **extra}
+    state = {"url": f"ws://127.0.0.1:{port}/devtools/browser", "token": TOKEN, "version": "0.1.3", **extra}
     relay.state_file().write_text(json.dumps(state), encoding="utf-8")
 
 
@@ -407,6 +407,19 @@ def test_an_endpoint_without_a_valid_proof_key_is_never_connected(monkeypatch, k
     _write_state(1, **({} if key is None else {"proofKey": key}))
     monkeypatch.setattr(relay, "connect", lambda *args, **kwargs: pytest.fail("connected"))
     assert relay.read_state() is None and not relay.running()
+
+
+@pytest.mark.parametrize("version", [None, "0.1.2", "0.0.9", "0.1", "v0.1.3", 13])
+def test_a_relay_older_than_0_1_3_is_never_connected(monkeypatch, version):
+    _write_state(1, proofKey=PROOF_KEY, version=version)
+    monkeypatch.setattr(relay, "connect", lambda *args, **kwargs: pytest.fail("connected"))
+    assert relay.read_state() is None and not relay.running()
+
+
+@pytest.mark.parametrize("version", ["0.1.3", "0.1.4-rc.1", "0.2.0", "1.0.0"])
+def test_a_relay_of_0_1_3_or_newer_is_used(version):
+    _write_state(1, proofKey=PROOF_KEY, version=version)
+    assert relay.read_state()["version"] == version
 
 
 def test_an_older_relay_is_asked_to_stop_without_a_proof():
