@@ -11,7 +11,8 @@
 - ``program_suffixes(name)``: ``find_program`` が名前の後ろに試す拡張子
 - ``split_command(line)``: コマンドの1行を引数に分ける
 - ``command_line(command)``: ``subprocess`` へ渡して起動する形（``list[str]``。Windowsの ``.cmd`` は ``str``）
-- ``run_bounded(command, text, timeout)``: ``text`` を渡して実行し、標準出力を返す。失敗は ``CalledProcessError``、
+- ``run_bounded(command, text, timeout, env=None)``: ``text`` を渡して（``env`` があればその環境で）実行し、
+  標準出力を返す。失敗は ``CalledProcessError``、
   時間切れは ``TimeoutExpired``。時間切れや中断では、コマンドが起動した子孫まで止める。macOSとLinuxでは、
   親が先に終わった子孫と、``ps`` が使えない時の孫は残ることがある。返るまでは
   ``timeout`` + ``ps`` 2秒以内 + 出力の引き取り2秒以内

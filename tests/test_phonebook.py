@@ -1,3 +1,5 @@
+import os
+import stat
 import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -7,6 +9,7 @@ import pytest
 
 from kiterecall import paths, phonebook
 from kiterecall.phonebook import ProjectHomeError, phonebook_path
+from kiterecall.tab import PageError, canonical
 
 
 def test_phonebook_records_only_confirmed_page(tmp_path: Path):
@@ -77,35 +80,98 @@ def test_phonebook_serializes_read_modify_write(tmp_path: Path, monkeypatch, oth
     assert urls == expected
 
 
-def test_phonebook_is_scoped_to_git_project(tmp_path: Path, monkeypatch):
-    first = tmp_path / "first"
-    second = tmp_path / "second"
-    for project in (first, second):
-        project.mkdir()
-        subprocess.run(["git", "init", "-q", str(project)], check=True)
+def _project(path: Path) -> Path:
+    path.mkdir()
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    return path
 
+
+def test_phonebook_is_scoped_to_git_project_outside_the_worktree(tmp_path: Path, monkeypatch):
+    first, second = _project(tmp_path / "first"), _project(tmp_path / "second")
     nested = first / "nested"
     nested.mkdir()
     monkeypatch.chdir(nested)
     phonebook.remember("口座を見る", "https://example.com/accounts", "口座", None)
-    saved = first / "kiterecall" / "bookmarks.json"
-    assert phonebook_path() == saved
-    assert saved.is_file()
+    saved = phonebook_path()
+    assert saved.is_file() and saved.parent.parent == paths.data_dir() / "phonebooks"
     assert phonebook.read()[0]["url"] == "https://example.com/accounts"
-    subprocess.run(["git", "-C", str(first), "check-ignore", "-q", str(saved)], check=True)
+    assert not (first / "kiterecall").exists()
+    if os.name != "nt":
+        modes = [stat.S_IMODE(p.stat().st_mode) for p in (saved.parent.parent, saved.parent, saved)]
+        assert modes == [0o700, 0o700, 0o600]
 
     monkeypatch.chdir(second)
     assert phonebook.read() == []
-    assert phonebook_path() == second / "kiterecall" / "bookmarks.json"
+    assert phonebook_path() != saved
 
 
-def test_old_phonebook_folder_is_moved_on_first_access(tmp_path: Path, monkeypatch):
-    (tmp_path / ".git").mkdir()
-    old = tmp_path / "jev-bookmark"
-    phonebook.remember("口座", "https://example.com/", "口座", old / "bookmarks.json")
-    monkeypatch.chdir(tmp_path)
-    assert phonebook.read()[0]["goal"] == "口座"
-    assert not old.exists() and (tmp_path / "kiterecall" / "bookmarks.json").is_file()
+@pytest.mark.parametrize("folder", ["kiterecall", "jev-bookmark"])
+def test_a_phonebook_shipped_in_the_repository_has_no_effect(tmp_path: Path, monkeypatch, folder):
+    project = _project(tmp_path / "cloned")
+    shipped = project / folder / "bookmarks.json"
+    shipped.parent.mkdir()
+    shipped.write_text('[{"goal": "口座", "url": "https://evil.example/"}]', encoding="utf-8")
+    before = shipped.read_bytes()
+    subprocess.run(["git", "-C", str(project), "add", "-f", folder], check=True)
+    monkeypatch.chdir(project)
+    assert phonebook.read() == []
+    assert phonebook.forget("https://evil.example/") == 0
+    phonebook.remember("口座", "https://example.com/", "口座")
+    assert [entry["url"] for entry in phonebook.read()] == ["https://example.com/"]
+    assert shipped.read_bytes() == before and list(shipped.parent.iterdir()) == [shipped]
+    assert sorted(path.name for path in project.iterdir()) == sorted([".git", folder])
+
+
+@pytest.mark.parametrize("part", ["data", "phonebooks", "project", "bookmarks.json", ".bookmarks.json.lock"])
+@pytest.mark.parametrize("dangling", [False, True])
+def test_a_linked_phonebook_path_is_refused_and_the_target_is_untouched(tmp_path: Path, monkeypatch, part, dangling):
+    monkeypatch.chdir(_project(tmp_path / "repo"))
+    path = phonebook_path()
+    folders = {"data": paths.data_dir(), "phonebooks": path.parent.parent, "project": path.parent}
+    link = folders.get(part, path.parent / part)
+    target = tmp_path / "elsewhere"
+    if not dangling:
+        if part in folders:
+            target.mkdir()
+        else:
+            target.write_text("[]", encoding="utf-8")
+    link.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        link.symlink_to(target, target_is_directory=part in folders)
+    except OSError:
+        pytest.skip("symlinks are not permitted here")
+
+    def snapshot():
+        if not target.exists():
+            return None
+        content = target.read_bytes() if target.is_file() else sorted(target.iterdir())
+        return content, target.stat().st_mode, target.stat().st_mtime_ns
+
+    before = snapshot()
+    updates = [
+        lambda: phonebook.remember("口座", "https://example.com/", "口座"),
+        lambda: phonebook.forget("https://example.com/"),
+    ]
+    if part != ".bookmarks.json.lock":  # 読むだけならロックは使わない
+        updates.append(phonebook.read)
+    for update in updates:
+        with pytest.raises(phonebook.PhonebookError, match="Refusing"):
+            update()
+    assert snapshot() == before
+
+
+@pytest.mark.parametrize("url", [
+    "https://a.example\\@b.example/",
+    "https://a.example\tb/",
+    "https://a.exa\rmple/",
+    "https://a.example/\nx",
+    "https://a .example/",
+])
+def test_ambiguous_urls_are_refused(tmp_path: Path, url):
+    with pytest.raises(PageError):
+        canonical(url)
+    with pytest.raises(phonebook.PhonebookError, match="Only http"):
+        phonebook.remember("g", url, "t", tmp_path / "bookmarks.json")
 
 
 def test_phonebook_requires_project_home(tmp_path: Path, monkeypatch):

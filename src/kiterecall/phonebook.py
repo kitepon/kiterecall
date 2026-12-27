@@ -1,13 +1,14 @@
+import hashlib
 import json
 import os
+import stat
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
 
 from filelock import FileLock, Timeout
 
-from .paths import write_atomic
+from .paths import data_dir, write_atomic
 from .tab import PageError, canonical
 
 
@@ -28,31 +29,42 @@ def project_home() -> Path:
 
 
 def phonebook_path() -> Path:
-    home = project_home()
-    folder = home / "kiterecall"
-    _move_legacy(home / "jev-bookmark", folder)
-    return folder / "bookmarks.json"
+    """端末の ``data_dir`` にある、このプロジェクトの電話帳。作業ツリーの中は読み書きしない。"""
+    home = os.path.normcase(str(project_home()))
+    key = hashlib.sha256(home.encode("utf-8", "surrogatepass")).hexdigest()
+    return data_dir() / "phonebooks" / key / "bookmarks.json"
 
 
-def _move_legacy(old: Path, new: Path) -> None:
-    """jev-bookmarks の電話帳フォルダーを引き継ぐ。shortcut: 二つ先の版で削除する。"""
-    if new.exists() or not old.is_dir():
-        return
-    try:
-        old.rename(new)
-    except OSError as exc:
-        # 別のプロセスが先に移し終えた時だけ成功とみなす。空の新しい電話帳は作らない。
-        if not (new.is_dir() and not old.exists()):
-            raise PhonebookError(f"Cannot move the old phonebook {old} to {new}: {exc}") from exc
+def _folders(path: Path) -> list[Path]:
+    """KiteRecallが持つフォルダー。上から順。"""
+    root = data_dir()
+    if path.parent.parent == root / "phonebooks":
+        return [root, root / "phonebooks", path.parent]
+    return [path.parent]
+
+
+def _refuse_links(path: Path, *files: Path) -> None:
+    """リンク越しに別の場所を読み書きしない。存在の確認や作成より先に呼ぶ。"""
+    targets = [(folder, stat.S_ISDIR) for folder in _folders(path)] + [(file, stat.S_ISREG) for file in files]
+    for target, is_expected in targets:
+        if (
+            target.is_symlink()
+            or target.is_junction()
+            or (os.path.lexists(target) and not is_expected(os.lstat(target).st_mode))
+        ):
+            raise PhonebookError(f"Refusing a phonebook path that is a link or not a plain file or folder: {target}")
 
 
 @contextmanager
 def _locked(path: Path):
     # 読取から置換までを一つの更新にし、同時実行による記録の消失を防ぐ。
+    lock = path.with_name(f".{path.name}.lock")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(path.parent, 0o700)
-        with FileLock(path.with_name(f".{path.name}.lock"), timeout=10, mode=0o600, fallback_to_soft=False):
+        _refuse_links(path, path, lock)
+        for folder in _folders(path):
+            folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+            os.chmod(folder, 0o700)
+        with FileLock(lock, timeout=10, mode=0o600, fallback_to_soft=False):
             yield
     except Timeout as exc:
         raise PhonebookError("The phonebook is busy: no lock within 10 seconds") from exc
@@ -62,15 +74,16 @@ def _locked(path: Path):
 
 def _valid_url(url: str) -> bool:
     try:
-        parsed = urlparse(url)
-    except ValueError:
+        canonical(url)
+    except PageError:
         return False
-    return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
+    return True
 
 
 def read(path: Path | None = None) -> list[dict]:
     path = path or phonebook_path()
     try:
+        _refuse_links(path, path)
         if not path.exists():
             return []
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -91,12 +104,7 @@ def read(path: Path | None = None) -> list[dict]:
 
 def _write(path: Path, entries: list[dict]) -> None:
     try:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(path.parent, 0o700)
-        if path.parent.name == "kiterecall":
-            ignore = path.parent / ".gitignore"
-            if not ignore.exists():
-                ignore.write_text("*\n!.gitignore\n", encoding="utf-8")
+        _refuse_links(path, path)
         write_atomic(path, (json.dumps(entries, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     except OSError as exc:
         raise PhonebookError(f"Cannot write the phonebook: {exc}") from exc

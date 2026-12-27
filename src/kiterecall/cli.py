@@ -19,6 +19,7 @@ from . import (
     tab,
     typesafe,
 )
+from .paths import data_dir
 from .platforms import BrowserSetupError
 
 ERRORS = (
@@ -122,14 +123,18 @@ def _run(args: argparse.Namespace) -> None:
         _print({
             "status": "uninstalled",
             "removed_skills": harnesses.uninstall(),
-            "kept": ["everyday Chrome and shared KiteTab relay", "the kiterecall/ phonebook of each project"],
+            "kept": ["everyday Chrome and shared KiteTab relay", f"project phonebooks in {data_dir() / 'phonebooks'}"],
         })
     elif args.command == "harness" and args.action == "install":
         _print({"status": "installed", "harnesses": harnesses.install(args.names)})
     elif args.command == "harness":
         _print(harnesses.status())
     elif args.command == "status":
-        _print({"browser": _browser_status(), "harnesses": harnesses.status()})
+        _print({
+            "browser": _browser_status(),
+            "harnesses": harnesses.status(),
+            "phonebooks": str(data_dir() / "phonebooks"),
+        })
     elif args.command == "list":
         _print(phonebook.read())
     elif args.command == "forget":

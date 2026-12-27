@@ -46,10 +46,10 @@ def _descendants(root: int) -> list[int]:
     return found[1:]
 
 
-def run_bounded(command: list[str], text: str, timeout: float) -> str:
+def run_bounded(command: list[str], text: str, timeout: float, env: dict[str, str] | None = None) -> str:
     # 呼び出し元と同じセッションとグループで起動する。端末で合言葉を聞けて、呼び出し元ごと止められる。
     process = subprocess.Popen(
-        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env
     )
 
     def kill_tree() -> None:

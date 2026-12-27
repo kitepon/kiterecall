@@ -35,8 +35,15 @@ def scope() -> str:
 
 def canonical(url: str) -> str:
     """Chromeが表示するURLと比べられる形。http(s) 以外はPageError。"""
+    cleaned = url.strip()
     try:
-        parts = urlsplit(url.strip())
+        # urlsplit はタブや改行を黙って捨てるので、その前に断る。
+        if any(ord(c) < 0x20 or ord(c) == 0x7F for c in cleaned):
+            raise ValueError
+        parts = urlsplit(cleaned)
+        # バックスラッシュや空白は、Chromeと Python で接続先の解釈が分かれる。
+        if any(c == "\\" or c.isspace() or ord(c) < 0x20 or ord(c) == 0x7F for c in parts.netloc):
+            raise ValueError
         scheme, host, port = parts.scheme.lower(), parts.hostname, parts.port
         if scheme not in {"http", "https"} or not host:
             raise ValueError
@@ -48,8 +55,11 @@ def canonical(url: str) -> str:
     if "@" in parts.netloc:
         host = f"{parts.netloc.rsplit('@', 1)[0]}@{host}"
     safe = "!#$%&'()*+,/:;=?@[]-._~"
-    return urlunsplit((scheme, host, quote(parts.path or "/", safe=safe), quote(parts.query, safe=safe),
-                       quote(parts.fragment, safe=safe)))
+    try:
+        path, query, fragment = (quote(v, safe=safe) for v in (parts.path or "/", parts.query, parts.fragment))
+    except UnicodeError as exc:
+        raise PageError(f"Not an http(s) URL: {url}") from exc
+    return urlunsplit((scheme, host, path, query, fragment))
 
 
 class _Cdp:

@@ -171,9 +171,10 @@ def test_mcp_answers_a_tool_call_that_cannot_be_prepared(monkeypatch, tmp_path):
 )
 def test_an_unreadable_phonebook_is_a_json_error(tmp_path, monkeypatch, capsys, content):
     (tmp_path / ".git").mkdir()
-    (tmp_path / "kiterecall").mkdir()
-    (tmp_path / "kiterecall" / "bookmarks.json").write_bytes(content)
     monkeypatch.chdir(tmp_path)
+    path = phonebook.phonebook_path()
+    path.parent.mkdir(parents=True)
+    path.write_bytes(content)
     code, out = run(monkeypatch, capsys, "list")
     assert code == 1 and json.loads(out)["code"] == "PhonebookError"
 
