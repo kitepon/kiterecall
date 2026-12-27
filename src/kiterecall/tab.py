@@ -89,9 +89,14 @@ def _attach(cdp: _Cdp, target: str) -> str:
 
 
 def _read(cdp: _Cdp, session: str) -> tuple[dict, str]:
-    value = cdp("Runtime.evaluate", {"expression": _READ, "returnByValue": True}, session)["result"]["value"]
+    reply = cdp("Runtime.evaluate", {"expression": _READ, "returnByValue": True}, session)
+    value = reply.get("result", {}).get("value")
+    if "exceptionDetails" in reply or not (isinstance(value, list) and len(value) == 4 and isinstance(value[0], str)):
+        raise PageError("Cannot read the page")
     url, title, text, ready = value
-    return {"url": url, "title": title, "text": text}, ready
+    # 値はページ側のスクリプトしだい。電話帳に書ける文字列にそろえる（切れた絵文字は ? になる）。
+    title, text = (v.encode("utf-8", "replace").decode() if isinstance(v, str) else "" for v in (title, text))
+    return {"url": url, "title": title, "text": text}, ready if isinstance(ready, str) else ""
 
 
 def open_page(url: str) -> tuple[str, dict]:
@@ -109,7 +114,7 @@ def open_page(url: str) -> tuple[str, dict]:
             while True:
                 try:
                     page, ready = _read(cdp, session)
-                except (PageError, KeyError):
+                except PageError:
                     ready = None  # 遷移の途中は実行先が入れ替わる
                 loaded = page is not None and page["url"] != "about:blank" and ready == "complete"
                 blank = page is None or page["url"] == "about:blank" or page["url"].startswith("chrome-error:")
@@ -140,8 +145,10 @@ def find_page(url: str) -> dict:
             except PageError:
                 continue
             session = _attach(cdp, target["targetId"])
-            page, _ = _read(cdp, session)
-            cdp("Target.detachFromTarget", {"sessionId": session})
+            try:
+                page, _ = _read(cdp, session)
+            finally:
+                cdp("Target.detachFromTarget", {"sessionId": session})
             if canonical(page["url"]) == wanted:
                 return page
     raise PageError(f"No tab shows this URL (scope {scope()}): {wanted}")

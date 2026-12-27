@@ -21,6 +21,8 @@ class FakeRelay:
     def __init__(self):
         self.tabs: dict[str, str] = {}
         self.paths: list[str] = []
+        self.evaluated: dict | None = None  # Runtime.evaluate の応答を差し替える
+        self.detached: list[str] = []
 
     def handle(self, connection):
         if connection.request.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -45,7 +47,11 @@ class FakeRelay:
             return {"targetInfos": [{"targetId": t, "type": "page", "url": u} for t, u in self.tabs.items()]}
         if method == "Page.navigate":
             self.tabs[session] = params["url"]
+        if method == "Target.detachFromTarget":
+            self.detached.append(params["sessionId"])
         if method == "Runtime.evaluate":
+            if self.evaluated is not None:
+                return self.evaluated
             return {"result": {"value": [self.tabs[session], "Title", "Body text", "complete"]}}
         return {}
 
@@ -72,6 +78,37 @@ def test_open_and_find_a_tab_through_the_relay(fake: FakeRelay):
     with pytest.raises(tab.PageError, match="No tab shows"):
         tab.find_page("https://example.com/other")
     assert set(fake.paths) == {"ab-kiterecall"}
+
+
+@pytest.mark.parametrize(
+    ("title", "text", "read"),
+    [
+        ("Notes \ud83d", "cut \ude00", ("Notes ?", "cut ?")),
+        ({}, None, ("", "")),
+    ],
+)
+def test_page_values_are_made_storable(fake: FakeRelay, title, text, read):
+    fake.tabs["T1"] = "https://example.com/"
+    fake.evaluated = {"result": {"value": ["https://example.com/", title, text, "complete"]}}
+    page = tab.find_page("https://example.com")
+    assert (page["title"], page["text"]) == read
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"result": {"type": "object"}, "exceptionDetails": {"text": "Uncaught"}},
+        {"result": {"type": "object", "value": {}}},
+        {"result": {"value": ["https://example.com/", "Title"]}},
+        {"result": {"value": [None, "Title", "Body text", "complete"]}},
+    ],
+)
+def test_an_unreadable_page_is_a_page_error_and_detaches(fake: FakeRelay, reply):
+    fake.tabs["T1"] = "https://example.com/"
+    fake.evaluated = reply
+    with pytest.raises(tab.PageError, match="Cannot read the page"):
+        tab.find_page("https://example.com")
+    assert fake.detached == ["T1"]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="読み取りの式の実行にNode.jsを使う")
