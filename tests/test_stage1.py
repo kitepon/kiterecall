@@ -25,6 +25,15 @@ from kiterecall import cli, mcp_stdio, phonebook, platforms, runner, settings, t
         ("Page 1. Next", "Page [NUM]. Next"),
         ("user@example.com連絡先", "[EMAIL]連絡先"),
         ("連絡先user@example.co.jpへ", "連絡先[EMAIL]へ"),
+        ("連絡先：アリス.suzuki@example.com", "連絡先：[EMAIL]"),
+        ("suzuki.アリス@example.com", "[EMAIL]"),
+        ("alice@example.comです", "[EMAIL]です"),
+        ("user@例え.jpです", "[EMAIL]です"),
+        ("user@localhostです", "[EMAIL]です"),
+        ("user＠example.com と a@bücher.de。", "[EMAIL] と [EMAIL]。"),
+        ("user@example.com.です", "[EMAIL].です"),
+        ("イベント＠東京ドーム", "イベント＠東京ドーム"),
+        ("user@localhosting", "user@localhosting"),
     ],
 )
 def test_mask(text, masked):
@@ -66,7 +75,6 @@ def run(monkeypatch, capsys, *argv: str) -> tuple[int, str]:
 def test_help_and_version_start_nothing(data, monkeypatch, capsys, argv):
     for name in ("ensure", "kitetab"):
         monkeypatch.setattr(cli.relay, name, lambda *a: pytest.fail("started the relay"))
-    monkeypatch.setattr(cli.browser, "prepare", lambda: pytest.fail("started Chrome"))
     code, out = run(monkeypatch, capsys, *argv)
     assert code == 0 and "kiterecall" in out
     assert list(data.iterdir()) == []
@@ -84,19 +92,14 @@ def test_broken_settings_are_json_errors(data, monkeypatch, capsys, content):
     assert "kiterecall install --typesafe-env" in error["message"]
 
 
-def test_install_checks_everything_before_moving_data(data, monkeypatch, capsys, tmp_path):
-    monkeypatch.setattr(cli.migrate, "move_data_dir", lambda: pytest.fail("moved data"))
+def test_install_checks_the_env_file_before_writing(data, monkeypatch, capsys, tmp_path):
     empty = tmp_path / "typo.env"
     empty.write_text("TYPESAFE_APIKEY=x\n", encoding="utf-8")
     code, out = run(monkeypatch, capsys, "install", "--typesafe-env", str(empty))
     assert code == 1 and "TYPESAFE_ANSWER_COMMAND" in json.loads(out)["message"]
     code, out = run(monkeypatch, capsys, "install")
     assert code == 1 and "--typesafe-env" in json.loads(out)["message"]
-    good = tmp_path / "good.env"
-    good.write_text("TYPESAFE_API_KEY=x\n", encoding="utf-8")
-    monkeypatch.setattr(cli, "project_root", lambda: tmp_path / "no-checkout")
-    code, out = run(monkeypatch, capsys, "install", "--typesafe-env", str(good))
-    assert code == 1 and "uv sync --locked" in json.loads(out)["message"]
+    assert list(data.iterdir()) == []
 
 
 def test_known_env_path_reads_current_then_legacy_settings(tmp_path, monkeypatch):

@@ -8,11 +8,9 @@ from pathlib import Path
 
 from . import (
     __version__,
-    browser,
     harnesses,
-    history_bridge,
+    history,
     mcp_stdio,
-    migrate,
     phonebook,
     platforms,
     relay,
@@ -21,19 +19,10 @@ from . import (
     tab,
     typesafe,
 )
-from .install import (
-    BrowserSetupError,
-    extension_directory,
-    extension_id,
-    install_native_host,
-    project_root,
-    remove_legacy_native_host,
-    uninstall_native_host,
-)
-from .paths import data_dir
+from .platforms import BrowserSetupError
 
 ERRORS = (
-    history_bridge.HistoryError,
+    history.HistoryError,
     typesafe.TypeSafeError,
     phonebook.PhonebookError,
     phonebook.ProjectHomeError,
@@ -53,9 +42,9 @@ def _print(payload: dict | list) -> None:
 USAGE = {
     "mcp": "usage: kiterecall mcp [--help] [--version]\n\n"
     "MCP server (chrome-devtools-mcp) on stdio for the tabs KiteRecall opened. It takes no arguments.\n"
-    "The dedicated Chrome starts at the first tool call.",
+    "It uses your everyday Chrome through the shared KiteTab relay.",
     "ab": "usage: kiterecall ab <agent-browser command> [args...]\n\n"
-    "Runs an agent-browser command against the KiteRecall tabs, starting the dedicated Chrome if needed.\n"
+    "Runs an agent-browser command against the KiteRecall tabs in your everyday Chrome.\n"
     "Example: kiterecall ab snapshot\n"
     "agent-browser's own help for a command: kitetab ab <command> --help",
 }
@@ -71,21 +60,17 @@ def _local_answer(command: str, args: list[str]) -> str | None:
 
 
 def _operate(command: str, args: list[str]) -> int:
-    """``kitetab mcp|ab`` を専用Chromeのスコープで動かす。"""
+    """``kitetab mcp|ab`` をKiteRecallのスコープで動かす。"""
     settings.require_installed()
-    profile = browser.profile_directory()
     scope = tab.scope()
     if command == "ab":
-        browser.prepare()
         # Windowsの .cmd はURLの & などを壊すので、引数はまとめて渡す。
         args = ["--b64", base64.urlsafe_b64encode(json.dumps(args).encode()).decode().rstrip("=")]
-    else:
-        # ハーネスの起動時にはChromeを開かない。道具を使う時にそろえる。
-        relay.ensure(profile)
+    relay.ensure()
     line = platforms.current().command_line([relay.kitetab(), command, "--scope", scope, *args])
-    env = {**os.environ, "KITETAB_STATE_FILE": str(relay.state_file())}
+    env = {**platforms.without_typesafe(os.environ), "KITETAB_STATE_FILE": str(relay.state_file())}
     if command == "mcp":
-        return mcp_stdio.serve(line, env, browser.ready, browser.prepare)
+        return mcp_stdio.serve(line, env, relay.running, relay.ensure)
     return subprocess.run(line, env=env).returncode
 
 
@@ -100,71 +85,51 @@ def _parser() -> argparse.ArgumentParser:
     keep_command.add_argument("url")
     commands.add_parser("mcp", help="MCP server (chrome-devtools-mcp) for the opened tabs")
     commands.add_parser("ab", help="operate the opened tabs with agent-browser")
-    install_command = commands.add_parser("install", help="set up the dedicated Chrome on this machine")
+    install_command = commands.add_parser("install", help="set up KiteRecall on this machine")
     install_command.add_argument(
         "--typesafe-env", type=Path, help="env file with TYPESAFE_API_KEY or TYPESAFE_ANSWER_COMMAND"
     )
-    commands.add_parser("uninstall", help="remove the relay and registrations (keeps the profile and phonebooks)")
+    commands.add_parser("uninstall", help="remove settings and skills (keeps Chrome, the shared relay and phonebooks)")
     harness_command = commands.add_parser("harness", help="add the kiterecall skill to AI harnesses")
     harness_actions = harness_command.add_subparsers(dest="action", required=True)
     harness_install = harness_actions.add_parser("install", help="install the skill (default: every detected harness)")
     harness_install.add_argument("names", nargs="*", metavar="harness", help=" / ".join(harnesses.ALL))
     harness_actions.add_parser("status", help="show the skill state of each harness")
-    commands.add_parser("status", help="show the dedicated Chrome and relay state")
+    commands.add_parser("status", help="show the Chrome history and relay state")
     commands.add_parser("list", help="show this project phonebook")
     forget_command = commands.add_parser("forget", help="remove a URL from the phonebook")
     forget_command.add_argument("url")
     return parser
 
 
+def _browser_status() -> dict:
+    return {**history.status(), "relay_state_file": str(relay.state_file()), "relay_running": relay.running()}
+
+
 def _install(typesafe_env: Path | None) -> None:
-    # 足りないものは、データを動かす前にすべて確かめる。
     env_file = typesafe_env or settings.known_env_path()
-    settings.check_env_file(env_file)
-    extension_id()
-    platforms.current().host_executable(project_root())
-    system = platforms.current()
-    env_file = env_file.resolve()
-    moved = migrate.move_data_dir()
-    if moved and env_file.is_relative_to(system.legacy_data_dir().resolve()):
-        env_file = system.data_dir() / env_file.relative_to(system.legacy_data_dir().resolve())
     saved = settings.save_env_path(env_file)
-    host = install_native_host()
-    # 以前のデータがそのまま残る時は、以前の登録も残す（古いCLIがまだ使っている）。
-    if not system.legacy_data_dir().exists():
-        remove_legacy_native_host()
-    dedicated_browser = browser.prepare()
-    _print({
-        "status": "installed",
-        "moved_from_jev_bookmarks": moved,
-        "host_manifest": str(host),
-        "settings": str(saved),
-        "extension_directory": str(extension_directory()),
-        "extension_id": extension_id(),
-        "browser": dedicated_browser,
-    })
+    relay.remove_legacy_relay()
+    _print({"status": "installed", "settings": str(saved), "browser": _browser_status()})
 
 
 def _run(args: argparse.Namespace) -> None:
     if args.command == "install":
         _install(args.typesafe_env)
     elif args.command == "uninstall":
-        relay_stopped = relay.stop()
-        uninstall_native_host()
-        platforms.current().remove_ipc_dir(data_dir())
+        relay.remove_legacy_relay()
         settings.settings_path().unlink(missing_ok=True)
         _print({
             "status": "uninstalled",
-            "relay_stopped": relay_stopped,
             "removed_skills": harnesses.uninstall(),
-            "kept": [str(browser.profile_directory()), "the kiterecall/ phonebook of each project"],
+            "kept": ["everyday Chrome and shared KiteTab relay", "the kiterecall/ phonebook of each project"],
         })
     elif args.command == "harness" and args.action == "install":
         _print({"status": "installed", "harnesses": harnesses.install(args.names)})
     elif args.command == "harness":
         _print(harnesses.status())
     elif args.command == "status":
-        _print({"browser": browser.status(), "harnesses": harnesses.status()})
+        _print({"browser": _browser_status(), "harnesses": harnesses.status()})
     elif args.command == "list":
         _print(phonebook.read())
     elif args.command == "forget":
@@ -173,7 +138,6 @@ def _run(args: argparse.Namespace) -> None:
         settings.load_environment()
         tab.scope()
         phonebook.project_home()
-        browser.prepare()
         _print(runner.open_entry(args.goal) if args.command == "open" else runner.keep(args.goal, args.url))
 
 

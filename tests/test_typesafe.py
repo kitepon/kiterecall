@@ -1,5 +1,3 @@
-import random
-import re
 import sys
 import time
 
@@ -30,12 +28,29 @@ def test_answer_command_name_is_looked_up_outside_the_project(monkeypatch, tmp_p
         typesafe._evaluate({}, {})
 
 
-def test_email_masking_matches_the_single_expression_it_replaces():
-    expression = re.compile(r"(?:[A-Za-z0-9._%+-]+|[^\x00-\x7f\s@]+)@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-    pick = random.Random(4)
-    for _ in range(20000):
-        text = "".join(pick.choice("abZ19._%+-@@. 　\n、あ判!_:") for _ in range(pick.randrange(24)))
-        assert typesafe._mask_email(text) == expression.sub("[EMAIL]", text), repr(text)
+@pytest.mark.parametrize("stderr", ["", "bad key secret-key " + "x" * 290])
+def test_a_failed_command_names_neither_itself_nor_a_piece_of_the_key(monkeypatch, tmp_path, stderr):
+    fail = tmp_path / "fail.py"
+    fail.write_text(f"import sys; sys.stderr.write({stderr!r}); sys.exit(3)")
+    monkeypatch.setenv("TYPESAFE_API_KEY", "secret-key")
+    monkeypatch.setenv("TYPESAFE_ANSWER_COMMAND", f"{sys.executable} {fail} --token private")
+    with pytest.raises(typesafe.TypeSafeError) as caught:
+        typesafe._evaluate({}, {})
+    message = str(caught.value)
+    assert "private" not in message and "key " not in message.replace("bad key ", "") and "secret" not in message
+    assert stderr or message.endswith("TYPESAFE_ANSWER_COMMAND exited with status 3")
+
+
+def test_a_long_saved_title_is_cut_before_the_judge(monkeypatch):
+    asked = {}
+
+    def evaluate(state, questions):
+        asked.update(questions["page"])
+        return {"page": {"choice": "none"}}
+
+    monkeypatch.setattr(typesafe, "_evaluate", evaluate)
+    typesafe.choose("goal", [{"url": "https://example.com/", "title": "t" * 600}])
+    assert asked["criteria"]["c0"] == "t" * 500 + " | example.com/"
 
 
 @pytest.mark.parametrize("text", ["判" * 20000, "a" * 20000, "判" * 20000 + "@", "a" * 20000 + "@a.jp",

@@ -8,10 +8,10 @@ from ..platforms import find_program
 NAME = "codex"
 NOTES = """## Running in Codex
 
-- `open` and `keep` call the TypeSafe API and use Chrome and a history
-  connection (socket or named pipe) outside the work tree. They
+- `open` and `keep` call the TypeSafe API and use Chrome and its
+  history outside the work tree. They
   fail in the default sandbox, so ask to run them outside it (escalated permissions).
-- They can take a minute, including starting the dedicated Chrome. Set the command timeout to 3 minutes (180000 ms).
+- They can take a minute, including waiting for Chrome. Set the command timeout to 3 minutes (180000 ms).
 """
 
 

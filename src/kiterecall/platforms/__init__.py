@@ -4,16 +4,10 @@
 
 - ``data_dir()``: 端末共通の設定を置く場所
 - ``legacy_data_dir()``: jev-bookmarks が使っていた場所
-- ``manifest_dir(data_dir)``: Native Messaging hostのマニフェストを置く場所
-- ``host_executable(root)``: Chromeが起動するhostの実行ファイル
-- ``register_host(manifest)``: マニフェストをChromeへ知らせる（ファイル配置だけで済むOSは何もしない）
-- ``unregister_host(name, only_inside=None)``: その登録を消す。``only_inside`` があれば、その下を指す時だけ
+- ``default_chrome_dirs()``: 普段使うChromeのユーザーデータの場所の候補（先にあるものを使う）
+- ``copy_sqlite_file(source, target)``: 使用中かもしれないSQLiteのファイルを写す
 - ``prepare_process()``: CLIの起動直後にOSの都合で必要な準備
-- ``chrome_executable()``: OS標準の方法で導入されたChromeの実行ファイル
-- ``launch_detached(command, window)``: 呼び出し元が終わっても残るプロセスを起動する。``window`` は画面を持つか
-- ``serve(data_dir, answer, pump)``: 同じユーザー専用の接続を開き、``pump()`` が戻るまで ``answer`` で答える
-- ``remove_ipc_dir(data_dir)``: ``serve`` の接続用フォルダーを、空なら消す（フォルダーを残さないOSは何もしない）
-- ``ask(data_dir, request)``: その接続へ要求を一つ送り、応答を返す。失敗は ``ConnectionError`` か ``TimeoutError``
+- ``launch_detached(command)``: 呼び出し元が終わっても残る、画面の無いプロセスを起動する。``TYPESAFE_*`` は渡さない
 - ``program_suffixes(name)``: ``find_program`` が名前の後ろに試す拡張子
 - ``split_command(line)``: コマンドの1行を引数に分ける
 - ``command_line(command)``: ``subprocess`` へ渡して起動する形（``list[str]``。Windowsの ``.cmd`` は ``str``）
@@ -49,6 +43,11 @@ def current() -> ModuleType:
 
         return linux
     raise BrowserSetupError(f"Unsupported operating system: {sys.platform}")
+
+
+def without_typesafe(environment) -> dict[str, str]:
+    """長く動く中継や操作の道具へ渡す環境。TypeSafeのキーやコマンドは渡さない。"""
+    return {name: value for name, value in environment.items() if not name.upper().startswith("TYPESAFE_")}
 
 
 def communicate_or_kill(

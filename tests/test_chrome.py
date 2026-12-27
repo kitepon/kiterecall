@@ -1,171 +1,152 @@
-import os
-import threading
-import time
-from concurrent.futures import ThreadPoolExecutor
+"""共有の中継の起動と本人確認、install / uninstall / status。"""
+
+import json
+import sys
 from pathlib import Path
 
 import pytest
 
-from kiterecall import browser, history_bridge, install, migrate, relay
-from kiterecall.install import extension_directory, extension_id, project_root
+from kiterecall import cli, paths, platforms, relay
+
+KEY = "ab" * 32
 
 
-def test_extension_loads_from_the_checkout_with_the_same_id(tmp_path: Path, monkeypatch):
-    assert extension_directory() == project_root() / "extension"
-    assert extension_id() == "ipbfgnnhpnfdfdncpdmcndhpkknfjfgf"
-
-    monkeypatch.setattr(install, "project_root", lambda: tmp_path)
-    for broken in (None, "{", '{"name": "x"}', '{"key": "***"}', "[]"):
-        if broken is not None:
-            (tmp_path / "extension").mkdir(exist_ok=True)
-            (tmp_path / "extension" / "manifest.json").write_text(broken, encoding="utf-8")
-        with pytest.raises(browser.BrowserSetupError, match="manifest"):
-            extension_id()
-
-
-def test_concurrent_cold_starts_launch_one_chrome(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("KITERECALL_HOME", str(tmp_path))
-    launched, running = [], threading.Event()
-
-    def launch(command, window):
-        launched.append(command)
-        time.sleep(0.2)
-        running.set()
-
-    system = browser.platforms.current()
-    monkeypatch.setattr(system, "chrome_executable", lambda: "chrome")
-    monkeypatch.setattr(system, "launch_detached", launch)
-    monkeypatch.setattr(browser, "endpoint", lambda profile: "http://x" if running.is_set() else None)
-    monkeypatch.setattr(browser, "_load_extension", lambda address: None)
-    monkeypatch.setattr(browser.history_bridge, "available", running.is_set)
-    with ThreadPoolExecutor(5) as pool:
-        results = list(pool.map(lambda _: browser._start(history_timeout=1), range(5)))
-    assert len(launched) == 1 and all(result["history_connected"] for result in results)
-
-
-def _platform(tmp_path: Path, launched: list, state: dict):
-    class Platform:
-        @staticmethod
-        def chrome_executable():
-            return tmp_path / "chrome"
-
-        @staticmethod
-        def launch_detached(command, window):
-            launched.append((command, window))
-            state["endpoint"] = "http://127.0.0.1:9333"
-
-    return Platform
-
-
-def test_prepare_starts_chrome_then_extension_then_relay(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("KITERECALL_HOME", str(tmp_path))
-    state, launched, steps = {"endpoint": None}, [], []
-    monkeypatch.setattr(browser.platforms, "current", lambda: _platform(tmp_path, launched, state))
-    monkeypatch.setattr(browser, "endpoint", lambda profile: state["endpoint"])
-    monkeypatch.setattr(browser, "_load_extension", lambda address: steps.append("extension"))
-    monkeypatch.setattr(history_bridge, "available", lambda: True)
-    monkeypatch.setattr(relay, "ensure", lambda profile: steps.append("relay"))
-    result = browser.prepare(history_timeout=0)
-    assert result["history_connected"] and result["relay_running"]
-    assert f"--user-data-dir={browser.profile_directory()}" in launched[0][0] and launched[0][1] is True
-    assert steps == ["relay"]
-
-
-def test_prepare_reports_missing_native_connection_before_the_relay(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("KITERECALL_HOME", str(tmp_path))
-    steps = []
-    monkeypatch.setattr(browser.platforms, "current", lambda: _platform(tmp_path, [], {}))
-    monkeypatch.setattr(browser, "endpoint", lambda profile: "http://127.0.0.1:9333")
-    monkeypatch.setattr(browser, "_load_extension", lambda address: steps.append(address))
-    monkeypatch.setattr(history_bridge, "available", lambda: False)
-    monkeypatch.setattr(relay, "ensure", lambda profile: pytest.fail("中継を起動した"))
-    ticks = iter((0, 16))
-    monkeypatch.setattr(browser.time, "monotonic", lambda: next(ticks))
-    with pytest.raises(browser.BrowserSetupError, match="Native Messaging host"):
-        browser.prepare()
-    assert steps == ["http://127.0.0.1:9333"]
-
-
-@pytest.mark.parametrize("busy, expected", [(False, "9224"), (True, "0")])
-def test_relay_starts_detached_on_its_port_or_any_free_one(tmp_path: Path, monkeypatch, busy, expected):
-    monkeypatch.setenv("KITERECALL_HOME", str(tmp_path))
-    launched = []
-    monkeypatch.setattr(relay.platforms, "current", lambda: _platform(tmp_path, launched, {}))
-    monkeypatch.setattr(relay, "running", lambda: bool(launched))
-    monkeypatch.setattr(relay, "kitetab", lambda: "/usr/bin/kitetab")
-    monkeypatch.setattr(relay, "_port_free", lambda port: not busy)
-    relay.ensure(browser.profile_directory())
-    command, window = launched[0]
-    assert command[:2] == ["/usr/bin/kitetab", "relay"] and command[-2:] == ["--port", expected] and not window
-    relay.ensure(browser.profile_directory())
-    assert len(launched) == 1
-
-
-def test_relay_without_kitetab_says_how_to_install(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("KITERECALL_HOME", str(tmp_path))
-    monkeypatch.setattr(relay.platforms, "find_program", lambda name: None)
-    with pytest.raises(browser.BrowserSetupError, match="npm install -g kitetab"):
-        relay.ensure(browser.profile_directory())
-    assert relay.stop() is False
-
-
-@pytest.mark.parametrize("content, port", [
-    ('{"url": "ws://127.0.0.1:9301/devtools/browser", "token": "t"}', 9301),
-    ('{"url": "ws://127.0.0.1:nope/x", "token": "t"}', relay.DEFAULT_PORT),
-    ('{"url": 5, "token": "t"}', relay.DEFAULT_PORT),
-    ("{", relay.DEFAULT_PORT),
-])
-def test_relay_start_drops_the_old_endpoint_and_reuses_its_port(tmp_path: Path, monkeypatch, content, port):
-    monkeypatch.setenv("KITERECALL_HOME", str(tmp_path))
-    relay.state_file().parent.mkdir(parents=True)
-    relay.state_file().write_text(content, encoding="utf-8")
-    launched = []
-    monkeypatch.setattr(relay.platforms, "current", lambda: _platform(tmp_path, launched, {}))
-    monkeypatch.setattr(relay, "running", lambda: bool(launched))
-    monkeypatch.setattr(relay, "kitetab", lambda: "/usr/bin/kitetab")
-    monkeypatch.setattr(relay, "_port_free", lambda candidate: True)
-    relay.ensure(browser.profile_directory())
-    assert launched[0][0][-1] == str(port) and not relay.state_file().exists()
+def _state(url: str = "ws://127.0.0.1:1/devtools/browser", **extra) -> str:
+    return json.dumps({"url": url, "token": "t", **extra})
 
 
 @pytest.fixture
-def legacy(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
-    old, new = tmp_path / "old", tmp_path / "new"
+def launched(monkeypatch) -> list:
+    """中継の起動を記録する。起動した中継は接続先ファイルを書き、応答する。"""
+    commands = []
 
-    class Platform:
-        @staticmethod
-        def data_dir():
-            return new
+    def launch(command):
+        commands.append(command)
+        relay.state_file().write_text(_state(proofKey=KEY), encoding="utf-8")
 
-        @staticmethod
-        def legacy_data_dir():
-            return old
-
-    monkeypatch.delenv("KITERECALL_HOME", raising=False)
-    monkeypatch.setattr(migrate.platforms, "current", lambda: Platform)
-    monkeypatch.setattr(browser, "endpoint", lambda profile: None)
-    return old, new
+    monkeypatch.setattr(relay.platforms.current(), "launch_detached", launch)
+    monkeypatch.setattr(relay, "running", lambda: bool(commands))
+    monkeypatch.setattr(relay, "kitetab", lambda: "/usr/bin/kitetab")
+    monkeypatch.setattr(relay, "_port_free", lambda port: True)
+    return commands
 
 
-def test_data_dir_moves_once(legacy):
-    old, new = legacy
-    assert migrate.move_data_dir() is False and not new.exists()
-    (old / "chrome-profile").mkdir(parents=True)
-    assert migrate.move_data_dir() is True
-    assert (new / "chrome-profile").is_dir() and not old.exists()
-    old.mkdir()
-    assert migrate.move_data_dir() is False and old.is_dir()
+@pytest.mark.parametrize("free, port", [(True, "9223"), (False, "0")])
+def test_relay_starts_once_on_the_everyday_chrome(launched, monkeypatch, free, port):
+    monkeypatch.setattr(relay, "_port_free", lambda candidate: free)
+    relay.ensure()
+    relay.ensure()
+    assert launched == [[
+        "/usr/bin/kitetab", "relay", "--user-data-dir", str(paths.chrome_user_data_dir()),
+        "--state-file", str(relay.state_file()), "--port", port,
+    ]]
 
 
-@pytest.mark.skipif(os.name == "nt", reason="SingletonLockはmacOSとLinuxのChromeが置く")
-def test_data_dir_stays_while_the_old_chrome_runs(legacy):
-    old, new = legacy
-    (old / "chrome-profile").mkdir(parents=True)
-    lock = old / "chrome-profile" / "SingletonLock"
-    lock.symlink_to(f"host-{os.getpid()}")
-    with pytest.raises(browser.BrowserSetupError, match="Close the old dedicated Chrome"):
-        migrate.move_data_dir()
-    assert old.is_dir() and not new.exists()
-    lock.unlink()
-    lock.symlink_to("host-999999999")
-    assert migrate.move_data_dir() is True
+def test_state_file_and_chrome_dir_follow_the_environment(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("KITETAB_STATE_FILE")
+    monkeypatch.delenv("KITETAB_CHROME_DIR")
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path))
+    assert relay.state_file() == tmp_path / ".config" / "kitetab" / "endpoint"
+    monkeypatch.setenv("KITETAB_STATE_FILE", "~/e")
+    monkeypatch.setenv("KITETAB_CHROME_DIR", "~/c")
+    assert (relay.state_file(), paths.chrome_user_data_dir()) == (tmp_path / "e", tmp_path / "c")
+    for bad in ("", "relative/path"):
+        monkeypatch.setenv("KITETAB_STATE_FILE", bad)
+        monkeypatch.setenv("KITETAB_CHROME_DIR", bad)
+        with pytest.raises(platforms.BrowserSetupError, match="KITETAB_STATE_FILE"):
+            relay.state_file()
+        with pytest.raises(platforms.BrowserSetupError, match="KITETAB_CHROME_DIR"):
+            paths.chrome_user_data_dir()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="chromium への切り替えはLinuxの場所")
+def test_linux_falls_back_to_chromium(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("KITETAB_CHROME_DIR")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert paths.chrome_user_data_dir() == tmp_path / "google-chrome"
+    (tmp_path / "chromium").mkdir()
+    assert paths.chrome_user_data_dir() == tmp_path / "chromium"
+
+
+def test_relay_without_kitetab_says_how_to_install(monkeypatch):
+    monkeypatch.setattr(relay.platforms, "find_program", lambda name: None)
+    with pytest.raises(platforms.BrowserSetupError, match="npm install -g kitetab"):
+        relay.ensure()
+
+
+@pytest.mark.parametrize("content, asked", [(_state(), 1), (_state(proofKey=KEY), 0), ("{", 0)])
+def test_only_an_older_relay_is_asked_to_stop_before_a_start(launched, monkeypatch, content, asked):
+    stopped = []
+    monkeypatch.setattr(relay, "_shutdown_unverified", stopped.append)
+    relay.state_file().parent.mkdir(parents=True)
+    relay.state_file().write_text(content, encoding="utf-8")
+    relay.ensure()
+    assert len(stopped) == asked and len(launched) == 1
+
+
+def test_an_older_kitetab_is_stopped_and_named(launched, monkeypatch):
+    stopped = []
+    monkeypatch.setattr(relay, "_shutdown_unverified", stopped.append)
+    monkeypatch.setattr(relay, "running", lambda: False)
+    monkeypatch.setattr(relay.platforms.current(), "launch_detached",
+                        lambda command: relay.state_file().write_text(_state(), encoding="utf-8"))
+    with pytest.raises(platforms.BrowserSetupError, match=r"kitetab 0\.1\.2 or newer"):
+        relay.ensure()
+    assert len(stopped) == 1 and not relay.state_file().exists()
+
+
+def _run(monkeypatch, capsys, *argv: str) -> dict:
+    monkeypatch.setattr(cli.platforms.current(), "prepare_process", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["kiterecall", *argv])
+    cli.main()
+    return json.loads(capsys.readouterr().out)
+
+
+def test_install_status_and_uninstall_leave_chrome_and_the_shared_relay(tmp_path: Path, monkeypatch, capsys):
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    stopped = []
+    monkeypatch.setattr(relay, "_shutdown_unverified", stopped.append)
+    relay.state_file().parent.mkdir(parents=True)
+    relay.state_file().write_text(_state(), encoding="utf-8")
+    data = paths.data_dir()
+    (data / "relay").mkdir(parents=True)
+    (data / "relay" / "endpoint").write_text(_state("ws://127.0.0.1:2/devtools/browser"), encoding="utf-8")
+    env_file = tmp_path / "typesafe.env"
+    env_file.write_text("TYPESAFE_API_KEY=x\n", encoding="utf-8")
+
+    installed = _run(monkeypatch, capsys, "install", "--typesafe-env", str(env_file))
+    assert installed["status"] == "installed" and set(installed) == {"status", "settings", "browser"}
+    assert set(installed["browser"]) == {
+        "chrome_user_data_dir", "profile", "history_readable", "remote_debugging_enabled",
+        "relay_state_file", "relay_running",
+    }
+    assert [state["url"][-18:] for state in stopped] == ["2/devtools/browser"] and not (data / "relay").exists()
+    assert _run(monkeypatch, capsys, "status")["browser"]["history_readable"] is False
+
+    cli.harnesses.install(["claude"])
+    report = _run(monkeypatch, capsys, "uninstall")
+    assert report["kept"] == ["everyday Chrome and shared KiteTab relay", "the kiterecall/ phonebook of each project"]
+    assert len(report["removed_skills"]) == 1 and not (data / "settings.json").exists()
+    assert relay.state_file().is_file() and len(stopped) == 1
+
+
+@pytest.mark.parametrize("command", ["mcp", "ab"])
+def test_operation_tools_get_the_shared_relay_without_judge_keys(monkeypatch, command):
+    steps = []
+    monkeypatch.setenv("TYPESAFE_API_KEY", "secret")
+    monkeypatch.setattr(cli.settings, "require_installed", lambda: None)
+    monkeypatch.setattr(cli.relay, "ensure", lambda: steps.append("ensure"))
+    monkeypatch.setattr(cli.relay, "kitetab", lambda: "/usr/bin/kitetab")
+
+    def start(line, env, *rest):
+        steps.append((env["KITETAB_STATE_FILE"], "TYPESAFE_API_KEY" in env, rest))
+        return 0 if rest else type("Done", (), {"returncode": 0})()
+
+    monkeypatch.setattr(cli.mcp_stdio, "serve", start)
+    monkeypatch.setattr(cli.subprocess, "run", lambda line, env: start(line, env))
+    assert cli._operate(command, []) == 0
+    rest = (cli.relay.running, cli.relay.ensure) if command == "mcp" else ()
+    assert steps == ["ensure", (str(cli.relay.state_file()), False, rest)]

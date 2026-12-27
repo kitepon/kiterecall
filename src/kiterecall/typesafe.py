@@ -41,7 +41,9 @@ def _evaluate(state: dict, questions: dict) -> dict:
             output = platforms.current().run_bounded(_answer_command(command), json.dumps(payload), timeout=45)
             return json.loads(output)["answers"]
         except subprocess.CalledProcessError as exc:
-            detail = _redact(exc.stderr.strip()[-300:] or str(exc))
+            # str(exc) はコマンドの全文を含むので使わない。伏せてから切り、キーの切れ端を残さない。
+            detail = _redact((exc.stderr or "").strip())[-300:]
+            detail = detail or f"TYPESAFE_ANSWER_COMMAND exited with status {exc.returncode}"
             raise TypeSafeError(f"The TypeSafe judgment failed: {detail}") from exc
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
             raise TypeSafeError(f"The TypeSafe judgment failed: {_redact(str(exc))}") from exc
@@ -76,15 +78,21 @@ def _display_url(url: str) -> str:
     return f"{host}{parsed.path or '/'}"[:180]
 
 
-# \w はかなや漢字も含むので、境界にも文字の指定にも使わない。
+# \w はかなや漢字も含むので、ドメインの終わりと名前の始まりは文字の種類で決める。
 _ASCII_LOCAL = frozenset(string.ascii_letters + string.digits + "._%+-")
-_DOMAIN = re.compile(r"@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_SEPARATORS = frozenset("._%+-")
+# 点のあるドメインか localhost。最後の部分は英字、または英字でない文字（ひらがなを除く）の並び。
+_DOMAIN = re.compile(
+    r"[@＠](?:(?:(?:[^\W_]|-)++\.)+(?:[A-Za-z]{2,}|[^\x00-\x7f\W\d_\u3040-\u309f]{2,})|localhost(?![A-Za-z0-9-]))"
+)
 # 桁の並びは長さを問わず伏せる。区切り（半角・全角）でつながる桁は一つの値とみなす。
 _NUMBER = re.compile(r"\d(?:[\d,.\-/: \t，．－／：　−‐‑–—ー]*\d)?")
 
 
-def _unicode_local(character: str) -> bool:
-    return character > "\x7f" and not character.isspace()
+def _local_kind(character: str) -> str | None:
+    if character in _ASCII_LOCAL:
+        return "ascii"
+    return "other" if character > "\x7f" and character.isalnum() else None
 
 
 def _mask_email(text: str) -> str:
@@ -92,11 +100,13 @@ def _mask_email(text: str) -> str:
     parts, done = [], 0
     for domain in _DOMAIN.finditer(text):
         start = at = domain.start()
-        if at > done:
-            # 名前の部分は、半角の並びか、全角などの並びのどちらか一方。
-            local = _ASCII_LOCAL.__contains__ if text[at - 1] in _ASCII_LOCAL else _unicode_local
-            while start > done and local(text[start - 1]):
-                start -= 1
+        kind = _local_kind(text[at - 1]) if at > done else None
+        while kind and start > done:
+            found = _local_kind(text[start - 1])
+            # 半角と全角などをまたぐのは、区切り記号でつながる時だけ（「アリス.suzuki」は一つ、「連絡先user」は別）。
+            if found is None or (found != kind and not _SEPARATORS & {text[start - 1], text[start]}):
+                break
+            start, kind = start - 1, found
         if start < at:
             parts += [text[done:start], "[EMAIL]"]
             done = domain.end()
@@ -121,7 +131,7 @@ def choose(goal: str, candidates: list[dict]) -> dict | None:
     if len(candidates) > 80:
         raise ValueError("Jev accepts at most 80 candidates")
     criteria = {
-        f"c{index}": f"{candidate.get('title') or '無題'} | {_display_url(candidate['url'])}"
+        f"c{index}": f"{(candidate.get('title') or '無題')[:500]} | {_display_url(candidate['url'])}"
         for index, candidate in enumerate(candidates)
     }
     criteria["none"] = "どの候補も、目的と関係するサイトやサービスのページではない"

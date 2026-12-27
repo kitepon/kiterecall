@@ -1,20 +1,35 @@
 """中継とのやりとりを、本物の通信と本物のコードで確かめる。中継の側だけが偽物。"""
 
+import hmac
 import json
 import shutil
 import socket
 import subprocess
-import sys
 import threading
 import time
-from pathlib import Path
 
 import pytest
 from websockets.sync.server import serve
 
-from kiterecall import cli, relay, tab
+from kiterecall import relay, tab
 
 TOKEN = "fake-token"
+PROOF_KEY = "cd" * 32
+
+
+def _proof(key: bytes):
+    """接続の応答へ、nonce の HMAC を足す。"""
+    def respond(connection, request, response):
+        nonce = request.headers.get("X-KiteTab-Nonce", "")
+        response.headers["X-KiteTab-Proof"] = hmac.new(key, nonce.encode("ascii"), "sha256").hexdigest()
+
+    return respond
+
+
+def _write_state(port: int, **extra) -> None:
+    relay.state_file().parent.mkdir(parents=True, exist_ok=True)
+    state = {"url": f"ws://127.0.0.1:{port}/devtools/browser", "token": TOKEN, **extra}
+    relay.state_file().write_text(json.dumps(state), encoding="utf-8")
 
 
 class FakeRelay:
@@ -80,15 +95,13 @@ class FakeRelay:
 
 
 @pytest.fixture
-def fake(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("KITERECALL_HOME", str(tmp_path / "data"))
+def fake(monkeypatch):
     monkeypatch.delenv("KITETAB_SCOPE", raising=False)
     relay_double = FakeRelay()
-    with serve(relay_double.handle, "127.0.0.1", 0) as server:
+    prove = _proof(bytes.fromhex(PROOF_KEY))
+    with serve(relay_double.handle, "127.0.0.1", 0, process_response=prove) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        relay.state_file().parent.mkdir(parents=True)
-        url = f"ws://127.0.0.1:{server.socket.getsockname()[1]}/devtools/browser"
-        relay.state_file().write_text(json.dumps({"url": url, "token": TOKEN}), encoding="utf-8")
+        _write_state(server.socket.getsockname()[1], proofKey=PROOF_KEY)
         yield relay_double
         server.shutdown()
 
@@ -194,62 +207,73 @@ def test_the_read_expression_is_not_shadowed_by_named_elements():
     assert json.loads(done.stdout) == ["https://example.com/", "Title", "Body text", "complete"]
 
 
-def test_probe_and_stop_the_relay(fake: FakeRelay):
+def test_the_probe_reaches_the_relay_that_proves_itself(fake: FakeRelay):
     assert relay.running()
-    assert relay.stop()
-    assert fake.paths == ["_probe/close", "_probe/shutdown"]
-    assert not relay.state_file().parent.exists() and not relay.running()
+    assert fake.paths == ["_probe/close"]
+
+
+def _close(connection):
+    connection.close(1000)
+
+
+def _send_a_frame(connection):
+    connection.send(json.dumps({"id": 1, "result": {}}))
+    time.sleep(1)
+
+
+@pytest.mark.parametrize("handler", [_close, _send_a_frame])
+@pytest.mark.parametrize("prove", [None, _proof(TOKEN.encode()), _proof(b"wrong")], ids=["none", "token", "wrong"])
+def test_a_listener_without_the_proof_key_is_not_the_relay(handler, prove):
+    with serve(handler, "127.0.0.1", 0, process_response=prove) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        _write_state(server.socket.getsockname()[1], proofKey=PROOF_KEY)
+        started = time.monotonic()
+        assert not relay.running()
+        with pytest.raises(tab.PageError, match="Invalid KiteTab relay proof"):
+            tab.open_page("https://example.com")
+        assert time.monotonic() - started < 2
+        server.shutdown()
+
+
+@pytest.mark.parametrize("key", [None, "", "cd" * 15, "c" * 33, "CD" * 32, 5])
+def test_an_endpoint_without_a_valid_proof_key_is_never_connected(monkeypatch, key):
+    _write_state(1, **({} if key is None else {"proofKey": key}))
+    monkeypatch.setattr(relay, "connect", lambda *args, **kwargs: pytest.fail("connected"))
+    assert relay.read_state() is None and not relay.running()
+
+
+def test_an_older_relay_is_asked_to_stop_without_a_proof():
+    double = FakeRelay()
+    with serve(double.handle, "127.0.0.1", 0) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        _write_state(server.socket.getsockname()[1])
+        relay._shutdown_unverified(relay._endpoint(relay.state_file()))
+        server.shutdown()
+    assert double.paths == ["_probe/shutdown"]
+
+
+def test_long_titles_and_texts_are_cut_again_outside_the_page(fake: FakeRelay):
+    fake.tabs["T1"] = "https://example.com/"
+    fake.evaluated = {"result": {"value": ["https://example.com/", "t" * 600, "x" * 30000, "complete"]}}
+    page = tab.find_page("https://example.com")
+    assert (len(page["title"]), len(page["text"])) == (500, 20000)
 
 
 @pytest.mark.parametrize("upgrades", [False, True])
-def test_a_port_that_never_answers_is_given_up_quickly(tmp_path: Path, monkeypatch, upgrades):
-    monkeypatch.setenv("KITERECALL_HOME", str(tmp_path / "data"))
+def test_a_port_that_never_answers_is_given_up_quickly(monkeypatch, upgrades):
     release = threading.Event()
 
-    def refuse(command, window):
+    def refuse(command):
         raise RuntimeError("not started in this test")
 
     monkeypatch.setattr(relay, "kitetab", lambda: "kitetab")
     monkeypatch.setattr(relay.platforms.current(), "launch_detached", refuse)
     with socket.create_server(("127.0.0.1", 0)) as silent, serve(lambda c: release.wait(20), "127.0.0.1", 0) as stalled:
         threading.Thread(target=stalled.serve_forever, daemon=True).start()
-        port = (stalled.socket if upgrades else silent).getsockname()[1]
-        relay.state_file().parent.mkdir(parents=True)
-        state = {"url": f"ws://127.0.0.1:{port}/devtools/browser", "token": TOKEN}
-        relay.state_file().write_text(json.dumps(state), encoding="utf-8")
+        _write_state((stalled.socket if upgrades else silent).getsockname()[1], proofKey=PROOF_KEY)
         started = time.monotonic()
         with pytest.raises(relay.BrowserSetupError, match="not started in this test"):
-            relay.ensure(tmp_path)
+            relay.ensure()
         assert time.monotonic() - started < 5
         release.set()
         stalled.shutdown()
-
-
-def test_uninstall_from_the_cli_removes_our_files_only(fake: FakeRelay, tmp_path: Path, monkeypatch, capsys):
-    for name in ("HOME", "USERPROFILE"):
-        monkeypatch.setenv(name, str(tmp_path))
-    monkeypatch.delenv("CODEX_HOME", raising=False)
-    # Windowsの登録解除はレジストリに触るので、ここでは呼ばれたことだけ確かめる。
-    unregistered = []
-    monkeypatch.setattr(cli, "uninstall_native_host", lambda: unregistered.append(True))
-    monkeypatch.setattr(cli.platforms.current(), "prepare_process", lambda: None)
-    data = tmp_path / "data"
-    (data / "settings.json").write_text("{}", encoding="utf-8")
-    (data / "chrome-profile").mkdir()
-    foreign = tmp_path / ".grok" / "skills" / "kiterecall" / "SKILL.md"
-    foreign.parent.mkdir(parents=True)
-    foreign.write_bytes("自作のスキル".encode("cp932"))
-    cli.harnesses.install(["claude"])
-    monkeypatch.setattr(sys, "argv", ["kiterecall", "uninstall"])
-    ipc = None
-    if sys.platform != "win32":
-        from kiterecall.platforms import posix
-
-        ipc = posix.socket_path(data).parent
-        ipc.mkdir(mode=0o700, exist_ok=True)
-    cli.main()
-    assert ipc is None or not ipc.exists()
-    report = json.loads(capsys.readouterr().out)
-    assert report["relay_stopped"] and unregistered == [True]
-    assert report["removed_skills"] == [str(tmp_path / ".claude" / "skills" / "kiterecall" / "SKILL.md")]
-    assert not (data / "settings.json").exists() and (data / "chrome-profile").is_dir() and foreign.is_file()

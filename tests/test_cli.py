@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_version_is_the_same_everywhere(monkeypatch, capsys):
     assert f'version = "{__version__}"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert json.loads((ROOT / "extension" / "manifest.json").read_text(encoding="utf-8"))["version"] == __version__
     assert re.search(r"^## (\S+)", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)[1] == __version__
     monkeypatch.setattr(cli.platforms.current(), "prepare_process", lambda: None)
     monkeypatch.setattr(sys, "argv", ["kiterecall", "--version"])

@@ -1,40 +1,57 @@
-"""KiteTab中継。公開の入口（``kitetab relay``、接続先ファイル、CDPの口）だけを使う。"""
+"""普段使うChromeのKiteTab中継。公開の入口（``kitetab relay``、接続先ファイル、CDPの口）だけを使う。
 
+中継はほかの利用者と共有するので、ここからは止めない。
+"""
+
+import hmac
 import json
 import os
+import re
+import secrets
 import shutil
 import socket
 import time
-from urllib.parse import urlsplit
+from contextlib import suppress
+from pathlib import Path
 
 import websockets
 from filelock import FileLock
 from websockets.sync.client import connect
 
 from . import platforms
-from .install import BrowserSetupError
-from .paths import data_dir
+from .paths import chrome_user_data_dir, data_dir, env_path
+from .platforms import BrowserSetupError
 
-DEFAULT_PORT = 9224  # 普段使うChrome向けのKiteTab（9223）と分ける
+DEFAULT_PORT = 9223  # kitetab の既定
 START_SECONDS = 10
+_PROOF_KEY = re.compile(r"(?:[0-9a-f]{2}){16,}")
+_TOO_OLD = "kitetab 0.1.2 or newer is required. Run: npm install -g kitetab@latest"
 
 
-def state_file():
-    return data_dir() / "relay" / "endpoint"
+def state_file() -> Path:
+    return env_path("KITETAB_STATE_FILE") or Path.home() / ".config" / "kitetab" / "endpoint"
 
 
-def read_state() -> dict | None:
+def _endpoint(path: Path) -> dict | None:
+    """接続先ファイルの内容。``url`` と ``token`` が読めなければ None。``proofKey`` は確かめない。"""
     try:
-        state = json.loads(state_file().read_text(encoding="utf-8"))
-        return state if state["url"] and state["token"] else None
+        state = json.loads(path.read_text(encoding="utf-8"))
+        return state if all(isinstance(state[key], str) and state[key] for key in ("url", "token")) else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
-def open_socket(state: dict, path: str, open_timeout: float = 10, close_timeout: float = 2):
+def read_state() -> dict | None:
+    """本人確認のできる中継の接続先。"""
+    state = _endpoint(state_file())
+    key = state.get("proofKey") if state else None
+    return state if isinstance(key, str) and _PROOF_KEY.fullmatch(key) else None
+
+
+def _connect(state: dict, path: str, headers: dict, open_timeout: float, close_timeout: float):
     return connect(
         f"{state['url']}/{path}",
-        additional_headers={"Authorization": f"Bearer {state['token']}"},
+        additional_headers={"Authorization": f"Bearer {state['token']}", **headers},
         proxy=None,
         open_timeout=open_timeout,
         close_timeout=close_timeout,
@@ -42,19 +59,45 @@ def open_socket(state: dict, path: str, open_timeout: float = 10, close_timeout:
     )
 
 
-def _control(state: dict | None, verb: str) -> bool:
-    """タブにもChromeにも触らない入口。応答したのがこの端末の中継ならTrue。"""
-    if state is None:
-        return False
+def open_socket(state: dict, path: str, open_timeout: float = 10, close_timeout: float = 2):
+    """接続し、相手が接続先ファイルの ``proofKey`` を持つ中継であることを確かめる。"""
+    nonce = secrets.token_hex(16)
+    connection = _connect(state, path, {"X-KiteTab-Nonce": nonce}, open_timeout, close_timeout)
+    expected = hmac.new(bytes.fromhex(state["proofKey"]), nonce.encode("ascii"), "sha256").hexdigest()
+    given = connection.response.headers.get_all("X-KiteTab-Proof")
+    if len(given) == 1 and hmac.compare_digest(given[0].encode("utf-8", "replace"), expected.encode("ascii")):
+        return connection
+    # 偽の相手の終了の挨拶は待たず、すぐに切る。
+    with suppress(OSError):
+        connection.socket.shutdown(socket.SHUT_RDWR)
+    connection.socket.close()
+    raise websockets.InvalidHandshake("Invalid KiteTab relay proof")
+
+
+def _finished(connection) -> bool:
+    """中継はChromeに触れずにすぐ閉じる。"""
     try:
-        # 中継はChromeに触れずにすぐ答える。答えない相手を長く待たない。
-        with open_socket(state, f"_probe/{verb}", open_timeout=2, close_timeout=0.2) as connection:
+        with connection:
             connection.recv(timeout=2)
     except websockets.ConnectionClosedOK:
         return True
-    except (OSError, TimeoutError, websockets.WebSocketException):
-        return False
     return True
+
+
+def _control(state: dict | None, verb: str) -> bool:
+    """タブにもChromeにも触らない入口。応答したのが本人確認のできる中継ならTrue。"""
+    if state is None:
+        return False
+    try:
+        return _finished(open_socket(state, f"_probe/{verb}", open_timeout=2, close_timeout=0.2))
+    except (OSError, TimeoutError, ValueError, websockets.WebSocketException):
+        return False
+
+
+def _shutdown_unverified(state: dict) -> None:
+    """本人確認のできない古い中継へ終了を頼む。できなくてもよい。"""
+    with suppress(OSError, TimeoutError, ValueError, websockets.WebSocketException):
+        _finished(_connect(state, "_probe/shutdown", {}, open_timeout=2, close_timeout=0.2))
 
 
 def running() -> bool:
@@ -64,7 +107,7 @@ def running() -> bool:
 def kitetab() -> str:
     executable = platforms.find_program("kitetab")
     if not executable:
-        raise BrowserSetupError("kitetab was not found. With Node.js 22+, run: npm install -g kitetab")
+        raise BrowserSetupError("kitetab was not found. With Node.js 22+, run: npm install -g kitetab@latest")
     return executable
 
 
@@ -79,42 +122,45 @@ def _port_free(port: int) -> bool:
     return True
 
 
-def _last_port(state: dict | None) -> int:
-    try:
-        return urlsplit(state["url"]).port or DEFAULT_PORT
-    except (AttributeError, TypeError, ValueError):
-        return DEFAULT_PORT
-
-
-def ensure(profile) -> None:
+def ensure() -> None:
     """中継が応答しなければ、呼び出し元から切り離して起動する。Chromeは起動しない。"""
     if running():
         return
-    directory = state_file().parent
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with FileLock(directory / "start.lock", timeout=30, mode=0o600):
+    path = state_file()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with FileLock(path.with_name(f"{path.name}.lock"), timeout=30, mode=0o600):
         if running():
             return
         executable = kitetab()
-        port = _last_port(read_state())
+        command = [executable, "relay", "--user-data-dir", str(chrome_user_data_dir()), "--state-file", str(path)]
+        old = _endpoint(path)
+        if old and "proofKey" not in old:
+            _shutdown_unverified(old)
         # 古い接続先を消し、下の待ちが新しい中継の書いた内容だけを見るようにする。
-        state_file().unlink(missing_ok=True)
-        if not _port_free(port):
-            port = 0  # 動いているMCPサーバーは、接続のたびに接続先ファイルを読むので追従する
-        command = [executable, "relay", "--user-data-dir", str(profile), "--state-file", str(state_file())]
+        path.unlink(missing_ok=True)
+        port = DEFAULT_PORT if _port_free(DEFAULT_PORT) else 0  # 利用者は接続のたびに接続先ファイルを読む
         try:
-            platforms.current().launch_detached([*command, "--port", str(port)], window=False)
+            platforms.current().launch_detached([*command, "--port", str(port)])
         except (OSError, RuntimeError) as exc:
             raise BrowserSetupError(f"Cannot start the KiteTab relay: {exc}") from exc
         deadline = time.monotonic() + START_SECONDS
         while not running():
+            new = _endpoint(path)
+            if new and "proofKey" not in new:
+                _shutdown_unverified(new)
+                path.unlink(missing_ok=True)
+                raise BrowserSetupError(_TOO_OLD)
             if time.monotonic() > deadline:
                 by_hand = " ".join(command)
                 raise BrowserSetupError(f"The KiteTab relay does not answer. Run this by hand to see why: {by_hand}")
             time.sleep(0.2)
 
 
-def stop() -> bool:
-    stopped = _control(read_state(), "shutdown")
-    shutil.rmtree(state_file().parent, ignore_errors=True)
-    return stopped
+def remove_legacy_relay() -> None:
+    """専用Chrome向けの版が置いた専用の中継を止めて消す。shortcut: 二つ先の版で削除する。"""
+    folder = data_dir() / "relay"
+    if not folder.is_dir():
+        return
+    if state := _endpoint(folder / "endpoint"):
+        _shutdown_unverified(state)
+    shutil.rmtree(folder, ignore_errors=True)

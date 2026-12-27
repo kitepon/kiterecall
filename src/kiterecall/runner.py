@@ -1,4 +1,4 @@
-from . import history_bridge, phonebook, tab, typesafe
+from . import history, phonebook, relay, tab, typesafe
 
 
 def _phonebook_candidates(goal: str) -> list[dict]:
@@ -41,9 +41,10 @@ def open_entry(goal: str) -> dict:
     selected = typesafe.choose(goal, _phonebook_candidates(goal))
     if selected is None:
         source = "history"
-        selected = typesafe.choose(goal, history_bridge.search(goal))
+        selected = typesafe.choose(goal, history.search(goal))
     if selected is None:
         return {"status": "no_entry", "goal": goal}
+    relay.ensure()
     target, page = tab.open_page(selected["url"])
     return {
         "status": "opened",
@@ -57,6 +58,7 @@ def open_entry(goal: str) -> dict:
 
 def keep(goal: str, url: str) -> dict:
     goal = _goal(goal)
+    relay.ensure()
     page = tab.find_page(url)
     useful, probability = typesafe.usefulness(goal, page)
     if useful:

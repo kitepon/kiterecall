@@ -1,8 +1,13 @@
 import pytest
 
-from kiterecall import history_bridge, phonebook, runner, tab, typesafe
+from kiterecall import history, phonebook, relay, runner, tab, typesafe
 
 PAGE = {"url": "https://example.com/", "title": "Example Domain", "text": "x" * 5000}
+
+
+@pytest.fixture(autouse=True)
+def _no_relay(monkeypatch):
+    monkeypatch.setattr(relay, "ensure", lambda: None)
 
 
 def test_phonebook_candidates_hold_each_page_once(monkeypatch):
@@ -16,7 +21,7 @@ def test_phonebook_candidates_hold_each_page_once(monkeypatch):
 
 def test_open_picks_phonebook_then_history_and_opens_the_tab(monkeypatch):
     monkeypatch.setattr(phonebook, "read", lambda: [])
-    monkeypatch.setattr(history_bridge, "search", lambda goal: [{"url": "https://example.com/", "title": "Example"}])
+    monkeypatch.setattr(history, "search", lambda goal: [{"url": "https://example.com/", "title": "Example"}])
     monkeypatch.setattr(typesafe, "choose", lambda goal, candidates: candidates[0] if candidates else None)
     monkeypatch.setattr(tab, "open_page", lambda url: ("T1", PAGE))
     result = runner.open_entry(" 開く ")
@@ -24,10 +29,19 @@ def test_open_picks_phonebook_then_history_and_opens_the_tab(monkeypatch):
     assert len(result["page"]["visible_text"]) == 3000
 
 
+def test_a_phonebook_hit_does_not_read_the_history(monkeypatch):
+    monkeypatch.setattr(phonebook, "read", lambda: [{"goal": "開く", "url": PAGE["url"], "title": "Example"}])
+    monkeypatch.setattr(history, "search", lambda goal: pytest.fail("履歴を読んだ"))
+    monkeypatch.setattr(typesafe, "choose", lambda goal, candidates: candidates[0])
+    monkeypatch.setattr(tab, "open_page", lambda url: ("T1", PAGE))
+    assert runner.open_entry("開く")["source"] == "phonebook"
+
+
 def test_open_without_entry_opens_no_tab(monkeypatch):
     monkeypatch.setattr(phonebook, "read", lambda: [])
-    monkeypatch.setattr(history_bridge, "search", lambda goal: [])
+    monkeypatch.setattr(history, "search", lambda goal: [])
     monkeypatch.setattr(typesafe, "choose", lambda goal, candidates: None)
+    monkeypatch.setattr(relay, "ensure", lambda: pytest.fail("中継を起動した"))
     monkeypatch.setattr(tab, "open_page", lambda url: pytest.fail("タブを開いた"))
     assert runner.open_entry("残高") == {"status": "no_entry", "goal": "残高"}
     with pytest.raises(tab.PageError):

@@ -13,6 +13,26 @@ def data_dir() -> Path:
     return platforms.current().data_dir()
 
 
+def env_path(name: str) -> Path | None:
+    """環境変数が指す絶対パス（``~`` は展開する）。未設定は None、空や相対パスは ``BrowserSetupError``。"""
+    value = os.environ.get(name)
+    if value is None:
+        return None
+    path = Path(value).expanduser()
+    if not value or not os.path.isabs(path):
+        raise platforms.BrowserSetupError(f"{name} must be an absolute path, not {value!r}")
+    return path
+
+
+def chrome_user_data_dir() -> Path:
+    """普段使うChromeのユーザーデータの場所。中継と履歴が同じ場所を見る。"""
+    chosen = env_path("KITETAB_CHROME_DIR")
+    if chosen:
+        return chosen
+    candidates = platforms.current().default_chrome_dirs()
+    return next((path for path in candidates if path.is_dir()), candidates[0])
+
+
 def write_atomic(path: Path, data: bytes, mode: int = 0o600) -> None:
     """同じディレクトリの一時ファイルから置き換える。親ディレクトリは呼び出し元が用意する。"""
     fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}-", dir=path.parent)
