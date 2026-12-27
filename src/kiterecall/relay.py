@@ -1,6 +1,6 @@
 """普段使うChromeのKiteTab中継。公開の入口（``kitetab relay``、接続先ファイル、CDPの口）だけを使う。
 
-中継はほかの利用者と共有するので、ここからは止めない。
+中継はほかの利用者と共有するので、止めるのは版の古い中継と、以前の専用の中継だけ。
 """
 
 import hmac
@@ -10,6 +10,7 @@ import re
 import secrets
 import shutil
 import socket
+import subprocess
 import time
 from contextlib import suppress
 from pathlib import Path
@@ -24,6 +25,7 @@ from .platforms import BrowserSetupError
 
 DEFAULT_PORT = 9223  # kitetab の既定
 START_SECONDS = 10
+VERSION_SECONDS = 5
 _PROOF_KEY = re.compile(r"(?:[0-9a-f]{2}){16,}")
 _VERSION = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)(?:-[0-9A-Za-z.-]+)?")
 _MIN_KITETAB = (0, 1, 3)  # これより前の中継は、Chromeのポートの持ち主を確かめない
@@ -122,6 +124,25 @@ def kitetab() -> str:
     return executable
 
 
+def _require_supported(executable: str) -> None:
+    """これから起動する ``kitetab`` が使える版かを、動いている中継を止める前に確かめる。"""
+    os_layer = platforms.current()
+    line = os_layer.command_line([executable, "--version"])
+    try:
+        out = os_layer.run_bounded(line, "", VERSION_SECONDS, env=platforms.without_typesafe(os.environ))
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 64:  # --version を知らない古いCLI
+            raise BrowserSetupError(_TOO_OLD) from exc
+        raise BrowserSetupError(f"Cannot start the KiteTab relay: {exc}") from exc
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise BrowserSetupError(f"Cannot start the KiteTab relay: {exc}") from exc
+    found = _VERSION.fullmatch(out.strip())
+    if not found:
+        raise BrowserSetupError(f"Cannot start the KiteTab relay: kitetab --version printed {out.strip()!r}")
+    if tuple(map(int, found.groups())) < _MIN_KITETAB:
+        raise BrowserSetupError(_TOO_OLD)
+
+
 def _port_free(port: int) -> bool:
     with socket.socket() as probe:
         if os.name != "nt":
@@ -146,6 +167,7 @@ def ensure() -> None:
         command = [executable, "relay", "--user-data-dir", str(chrome_user_data_dir()), "--state-file", str(path)]
         old = _endpoint(path)
         if old and not _usable(old):
+            _require_supported(executable)
             _shutdown_unverified(old)
         # 古い接続先を消し、下の待ちが新しい中継の書いた内容だけを見るようにする。
         path.unlink(missing_ok=True)

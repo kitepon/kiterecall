@@ -1,6 +1,7 @@
 """共有の中継の起動と本人確認、install / uninstall / status。"""
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -13,6 +14,20 @@ KEY = "ab" * 32
 
 def _state(url: str = "ws://127.0.0.1:1/devtools/browser", **extra) -> str:
     return json.dumps({"url": url, "token": "t", **extra})
+
+
+def _kitetab_prints(monkeypatch, result) -> list:
+    """``kitetab --version`` の返事を差し替える。例外を渡すと、その失敗になる。"""
+    calls = []
+
+    def run(line, text, timeout, env=None):
+        calls.append((line, timeout, env))
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+    monkeypatch.setattr(relay.platforms.current(), "run_bounded", run)
+    return calls
 
 
 @pytest.fixture
@@ -28,6 +43,7 @@ def launched(monkeypatch) -> list:
     monkeypatch.setattr(relay, "running", lambda: bool(commands))
     monkeypatch.setattr(relay, "kitetab", lambda: "/usr/bin/kitetab")
     monkeypatch.setattr(relay, "_port_free", lambda port: True)
+    _kitetab_prints(monkeypatch, "0.1.3\n")
     return commands
 
 
@@ -102,6 +118,41 @@ def test_an_older_kitetab_is_stopped_and_named(launched, monkeypatch, written):
     assert len(stopped) == 1 and not relay.state_file().exists()
 
 
+@pytest.mark.parametrize("result, message", [
+    ("0.1.2\n", r"kitetab 0\.1\.3 or newer"),
+    (subprocess.CalledProcessError(64, "kitetab"), r"kitetab 0\.1\.3 or newer"),
+    (subprocess.CalledProcessError(1, "kitetab"), "Cannot start the KiteTab relay"),
+    (subprocess.TimeoutExpired("kitetab", 5), "Cannot start the KiteTab relay"),
+    (OSError("spawn"), "Cannot start the KiteTab relay"),
+    ("something else", "Cannot start the KiteTab relay"),
+])
+def test_an_older_relay_is_left_running_when_the_installed_kitetab_cannot_replace_it(
+    launched, monkeypatch, result, message
+):
+    stopped = []
+    monkeypatch.setattr(relay, "_shutdown_unverified", stopped.append)
+    _kitetab_prints(monkeypatch, result)
+    relay.state_file().parent.mkdir(parents=True)
+    relay.state_file().write_text(OLD[2], encoding="utf-8")
+    with pytest.raises(platforms.BrowserSetupError, match=message):
+        relay.ensure()
+    assert stopped == [] and launched == [] and relay.state_file().read_text(encoding="utf-8") == OLD[2]
+
+
+def test_a_two_digit_patch_version_is_newer_and_the_check_gets_no_judge_keys(launched, monkeypatch):
+    stopped = []
+    monkeypatch.setattr(relay, "_shutdown_unverified", stopped.append)
+    monkeypatch.setenv("TYPESAFE_API_KEY", "secret")
+    calls = _kitetab_prints(monkeypatch, "0.1.10\n")
+    relay.state_file().parent.mkdir(parents=True)
+    relay.state_file().write_text(OLD[2], encoding="utf-8")
+    relay.ensure()
+    assert len(stopped) == 1 and len(launched) == 1
+    [(line, timeout, env)] = calls
+    assert timeout == 5 and "TYPESAFE_API_KEY" not in env
+    assert relay._usable(json.loads(_state(proofKey=KEY, version="0.1.10")))
+
+
 def _run(monkeypatch, capsys, *argv: str) -> dict:
     monkeypatch.setattr(cli.platforms.current(), "prepare_process", lambda: None)
     monkeypatch.setattr(sys, "argv", ["kiterecall", *argv])
@@ -134,7 +185,8 @@ def test_install_status_and_uninstall_leave_chrome_and_the_shared_relay(tmp_path
 
     cli.harnesses.install(["claude"])
     report = _run(monkeypatch, capsys, "uninstall")
-    assert report["kept"] == ["everyday Chrome and shared KiteTab relay", "the kiterecall/ phonebook of each project"]
+    kept = f"project phonebooks in {data / 'phonebooks'}"
+    assert report["kept"] == ["everyday Chrome and shared KiteTab relay", kept]
     assert len(report["removed_skills"]) == 1 and not (data / "settings.json").exists()
     assert relay.state_file().is_file() and len(stopped) == 1
 

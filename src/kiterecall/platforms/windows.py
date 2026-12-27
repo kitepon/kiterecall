@@ -97,9 +97,9 @@ def _job_for(process: subprocess.Popen) -> tuple[object, int | None]:
     return kernel32, job
 
 
-def run_bounded(command: list[str] | str, text: str, timeout: float) -> str:
+def run_bounded(command: list[str] | str, text: str, timeout: float, env: dict[str, str] | None = None) -> str:
     process = subprocess.Popen(
-        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env
     )
     kernel32, job = _job_for(process)
 
