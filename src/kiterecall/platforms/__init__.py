@@ -17,10 +17,15 @@
 - ``program_suffixes(name)``: ``find_program`` が名前の後ろに試す拡張子
 - ``split_command(line)``: コマンドの1行を引数に分ける
 - ``command_line(command)``: ``subprocess`` へ渡して起動する形（``list[str]``。Windowsの ``.cmd`` は ``str``）
+- ``run_bounded(command, text, timeout)``: ``text`` を渡して実行し、標準出力を返す。失敗は ``CalledProcessError``、
+  時間切れは ``TimeoutExpired``。時間切れや中断では、コマンドが起動した子孫までまとめて止める
 """
 
 import os
+import subprocess
 import sys
+from collections.abc import Callable
+from contextlib import suppress
 from types import ModuleType
 
 
@@ -42,6 +47,26 @@ def current() -> ModuleType:
 
         return linux
     raise BrowserSetupError(f"Unsupported operating system: {sys.platform}")
+
+
+def communicate_or_kill(
+    process: subprocess.Popen, text: str, timeout: float, kill_tree: Callable[[], None]
+) -> str:
+    """``run_bounded`` のOSに共通の部分。抜ける時は先に一家を止め、それから残りの出力を引き取る。"""
+    try:
+        output, errors = process.communicate(text, timeout=timeout)
+    except BaseException:
+        kill_tree()
+        with suppress(OSError, ValueError, subprocess.TimeoutExpired):
+            process.communicate(timeout=2)
+        raise
+    finally:
+        for pipe in (process.stdin, process.stdout, process.stderr):
+            with suppress(OSError, ValueError):
+                pipe.close()
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, process.args, output, errors)
+    return output
 
 
 def find_program(name: str) -> str | None:

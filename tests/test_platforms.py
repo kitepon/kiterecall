@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -23,6 +24,7 @@ OS_CONTRACT = {
     "program_suffixes",
     "split_command",
     "command_line",
+    "run_bounded",
 }
 
 
@@ -127,6 +129,43 @@ def test_programs_are_never_taken_from_the_current_directory(tmp_path, monkeypat
     wanted.touch(mode=0o755)
     monkeypatch.setenv("PATH", os.pathsep.join([*entries, f'"{tools}"']))
     assert platforms.find_program("kitetab") == str(wanted)
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_a_stopped_command_takes_its_grandchildren_with_it(tmp_path, monkeypatch, interrupted):
+    beat = tmp_path / "beat"
+    grandchild = tmp_path / "grandchild.py"
+    grandchild.write_text(
+        "import sys, time\n"
+        "for _ in range(600):\n"
+        "    open(sys.argv[1], 'a').write('.'); time.sleep(0.05)\n"
+    )
+    child = tmp_path / "child.py"
+    child.write_text(
+        "import subprocess, sys, time\n"
+        "subprocess.Popen([sys.executable, sys.argv[1], sys.argv[2]])\n"
+        "time.sleep(30)\n"
+    )
+    command = [sys.executable, str(child), str(grandchild), str(beat)]
+    raised = subprocess.TimeoutExpired
+    if interrupted:
+        raised = KeyboardInterrupt
+        communicate = subprocess.Popen.communicate
+
+        def interrupt(process, *args, **kwargs):
+            monkeypatch.setattr(subprocess.Popen, "communicate", communicate)
+            while not beat.exists():
+                time.sleep(0.05)
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(subprocess.Popen, "communicate", interrupt)
+    started = time.monotonic()
+    with pytest.raises(raised):
+        platforms.current().run_bounded(command, "", 2)
+    assert time.monotonic() - started < 8
+    size = beat.stat().st_size
+    time.sleep(0.5)
+    assert beat.stat().st_size == size
 
 
 def test_windows_reexec_does_not_import_from_the_current_directory(monkeypatch):

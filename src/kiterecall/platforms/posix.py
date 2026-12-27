@@ -3,14 +3,17 @@
 import hashlib
 import os
 import shlex
+import signal
 import socket
 import socketserver
 import stat
+import subprocess
 import threading
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 
-from . import BrowserSetupError
+from . import BrowserSetupError, communicate_or_kill
 
 
 def socket_path(data_dir: Path) -> Path:
@@ -42,6 +45,20 @@ def split_command(line: str) -> list[str]:
 
 def command_line(command: list[str]) -> list[str]:
     return command
+
+
+def run_bounded(command: list[str], text: str, timeout: float) -> str:
+    # 専用のプロセスグループにして、子孫もまとめて止められるようにする。
+    process = subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        start_new_session=True,
+    )
+
+    def kill_tree() -> None:
+        with suppress(OSError):
+            os.killpg(process.pid, signal.SIGKILL)
+
+    return communicate_or_kill(process, text, timeout, kill_tree)
 
 
 def register_host(manifest: Path) -> None:

@@ -4,6 +4,6 @@
   "version": "0.4.0",
   "description": "要求時だけChrome履歴から候補を絞り、KiteRecallへ渡します。",
   "permissions": ["history", "nativeMessaging"],
-  "background": { "service_worker": "history.js" },
+  "background": { "service_worker": "history_worker.js" },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA8lL7Vy5YHSr1TPdqsi4GgBvZvp8XSQREJa6siyYkU83qFtQo7iREDyr448C8HNpqM/zEI2MNo2cGZUYfVCEmpdX3qaRS+RoAPxV7W/E4+m446kqZ7FWZxyFq+HlJVI+dCzNFAqmHKDtdOFm9jBSppCFvkwnGUvl1lkT9Yf/W4tis9YrrIoScQrn9PkedMdmxr91WkPrqU8YTN/cxfAJ5ao6+Kd9Edoij67HOP6aFffEzc0MP1ADUkFIiuSH3Lo49rCGzzdB56QAY/xjbizbi1vlKhZQKuG/Kf4n453UbU/R6Mbt6UlC+9bUOFPH8iGbZ887kCtKvbDnFLAD7zBVJXwIDAQAB"
 }

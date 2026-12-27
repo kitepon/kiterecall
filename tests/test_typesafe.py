@@ -1,4 +1,7 @@
+import random
+import re
 import sys
+import time
 
 import pytest
 
@@ -25,6 +28,22 @@ def test_answer_command_name_is_looked_up_outside_the_project(monkeypatch, tmp_p
     monkeypatch.setenv("TYPESAFE_ANSWER_COMMAND", "helper --mode jev")
     with pytest.raises(typesafe.TypeSafeError, match="not on PATH: helper"):
         typesafe._evaluate({}, {})
+
+
+def test_email_masking_matches_the_single_expression_it_replaces():
+    expression = re.compile(r"(?:[A-Za-z0-9._%+-]+|[^\x00-\x7f\s@]+)@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+    pick = random.Random(4)
+    for _ in range(20000):
+        text = "".join(pick.choice("abZ19._%+-@@. 　\n、あ判!_:") for _ in range(pick.randrange(24)))
+        assert typesafe._mask_email(text) == expression.sub("[EMAIL]", text), repr(text)
+
+
+@pytest.mark.parametrize("text", ["判" * 20000, "a" * 20000, "判" * 20000 + "@", "a" * 20000 + "@a.jp",
+                                  "判@" * 10000, "a@" * 10000])
+def test_masking_a_long_unbroken_text_is_fast(text):
+    started = time.monotonic()
+    typesafe._mask(text)
+    assert time.monotonic() - started < 0.2
 
 
 def test_entry_choice_asks_for_a_reachable_start_not_only_the_target(monkeypatch):

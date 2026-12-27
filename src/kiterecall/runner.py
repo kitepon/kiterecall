@@ -12,7 +12,11 @@ def _phonebook_candidates(goal: str) -> list[dict]:
         ),
         reverse=True,
     )
-    return records[:80]
+    # 同じページは目的の数だけ記録があるので、一番上の1件だけを候補にする。
+    pages: dict[str, dict] = {}
+    for item in records:
+        pages.setdefault(phonebook._comparable(item["url"]), item)
+    return list(pages.values())[:80]
 
 
 def _goal(goal: str) -> str:

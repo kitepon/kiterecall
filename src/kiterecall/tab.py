@@ -4,7 +4,7 @@ import json
 import os
 import re
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import websockets
@@ -55,20 +55,40 @@ class _Cdp:
     def __init__(self, connection):
         self.connection = connection
         self.last = 0
+        self.alert_session: str | None = None  # このセッションの alert は、その場で閉じる
 
-    def __call__(self, method: str, params: dict | None = None, session: str | None = None) -> dict:
+    def _send(self, method: str, params: dict | None, session: str | None) -> int:
         self.last += 1
         message = {"id": self.last, "method": method, "params": params or {}}
         if session:
             message["sessionId"] = session
         self.connection.send(json.dumps(message))
+        return self.last
+
+    def __call__(
+        self, method: str, params: dict | None = None, session: str | None = None, timeout: float = 30
+    ) -> dict:
+        request_id = self._send(method, params, session)
+        deadline = time.monotonic() + timeout
         while True:
-            reply = json.loads(self.connection.recv(timeout=30))
-            if reply.get("id") != self.last:
+            reply = json.loads(self.connection.recv(timeout=max(0, deadline - time.monotonic())))
+            if "id" not in reply:
+                self._close_alert(reply)
+            if reply.get("id") != request_id:
                 continue
             if error := reply.get("error"):
                 raise PageError(f"{method}: {error.get('message')}")
             return reply.get("result", {})
+
+    def _close_alert(self, event: dict) -> None:
+        # alert が開いている間はページの実行が止まり、読めない。confirm などは利用者の判断なので触らない。
+        if (
+            self.alert_session
+            and event.get("method") == "Page.javascriptDialogOpening"
+            and event.get("sessionId") == self.alert_session
+            and event.get("params", {}).get("type") == "alert"
+        ):
+            self._send("Page.handleJavaScriptDialog", {"accept": False}, self.alert_session)
 
 
 @contextmanager
@@ -88,8 +108,11 @@ def _attach(cdp: _Cdp, target: str) -> str:
     return cdp("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
 
 
-def _read(cdp: _Cdp, session: str) -> tuple[dict, str]:
-    reply = cdp("Runtime.evaluate", {"expression": _READ, "returnByValue": True}, session)
+def _read(cdp: _Cdp, session: str, timeout: float = 30) -> tuple[dict, str]:
+    try:
+        reply = cdp("Runtime.evaluate", {"expression": _READ, "returnByValue": True}, session, timeout)
+    except TimeoutError as exc:
+        raise PageError("Cannot read the page") from exc
     value = reply.get("result", {}).get("value")
     if "exceptionDetails" in reply or not (isinstance(value, list) and len(value) == 4 and isinstance(value[0], str)):
         raise PageError("Cannot read the page")
@@ -108,12 +131,13 @@ def open_page(url: str) -> tuple[str, dict]:
             session = _attach(cdp, target)
             # 先に有効にしないと、遷移でレンダラーが替わった後の命令に返事が来ないことがある（macOSで再現）。
             cdp("Page.enable", session=session)
+            cdp.alert_session = session
             failure = cdp("Page.navigate", {"url": url}, session).get("errorText")
             deadline = time.monotonic() + LOAD_SECONDS
             page = None
             while True:
                 try:
-                    page, ready = _read(cdp, session)
+                    page, ready = _read(cdp, session, max(0.1, deadline - time.monotonic()))
                 except PageError:
                     ready = None  # 遷移の途中は実行先が入れ替わる
                 loaded = page is not None and page["url"] != "about:blank" and ready == "complete"
@@ -127,7 +151,9 @@ def open_page(url: str) -> tuple[str, dict]:
                 raise PageError(f"Cannot open the page: {url}")
             cdp("Target.detachFromTarget", {"sessionId": session})
         except BaseException:
-            cdp("Target.closeTarget", {"targetId": target})
+            # 後始末の失敗で、元の理由を隠さない。
+            with suppress(PageError, OSError, TimeoutError, websockets.WebSocketException):
+                cdp("Target.closeTarget", {"targetId": target}, timeout=2)
             raise
     return target, page
 

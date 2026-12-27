@@ -101,6 +101,8 @@ No state is carried between calls except the Chrome tab and the phonebook.
 | open: PHONEBOOK | chosen / none | OPEN / HISTORY |
 | open: HISTORY | chosen / none | OPEN / END no_entry |
 | open: OPEN | navigated; `readyState` complete or 15 s passed | END opened (returns what is there, e.g. a login page) |
+| open: OPEN | the page opens an `alert` | it is dismissed, then as above; `confirm`, `prompt` and `beforeunload` are left alone |
+| open: OPEN | the page cannot be read until the 15 s pass (hung script, a dialog left open) | the new tab is closed (waiting at most 2 s); `PageError` |
 | open: OPEN | navigation error | the new tab is closed; `PageError` |
 | keep: FIND | no tab with that URL | `PageError`; nothing saved |
 | keep: JUDGE | p >= 0.75 / below | SAVE / END saved:false |
@@ -113,8 +115,8 @@ No state is carried between calls except the Chrome tab and the phonebook.
 
 | State | Event | Next |
 |---|---|---|
-| CHROME STOPPED | prepare | launch with loopback `--remote-debugging-port=0` on `data_dir/chrome-profile`; no endpoint in 15 s: `BrowserSetupError` |
-| CHROME UP, no history ping | prepare | `Extensions.loadUnpacked`; no ping in 15 s: `BrowserSetupError` |
+| CHROME STOPPED | prepare | under a lock (`chrome-profile/.start.lock`, wait 40 s, else `BrowserSetupError`; state probed again inside): launch with loopback `--remote-debugging-port=0` on `data_dir/chrome-profile`; no endpoint in 15 s: `BrowserSetupError` |
+| CHROME UP, no history ping | prepare | under the same lock: `Extensions.loadUnpacked`; no ping in 15 s: `BrowserSetupError` |
 | CHROME STOPPED (reboot, window closed) | `ab`, `open`, `keep` | prepare |
 | CHROME STOPPED or RELAY DOWN under a running `mcp` | `tools/call` | prepare, then forward; the dependency reconnects through the relay |
 | CHROME STOPPED | `mcp` start, `tools/list` | stays stopped |
@@ -138,7 +140,7 @@ The relay is detached from the caller like Chrome is. linux: `systemd-run --user
 | run | `cli`, `mcp_stdio`, `runner`, `typesafe`, `phonebook`, `settings` | commands, `open` / `keep`, the `mcp` stdio relay, the judge, phonebook, settings |
 | chrome | `browser`, `relay`, `tab`, `migrate`, `install`, `native_host`, `history_bridge`, `extension/`, `bin/` | dedicated Chrome, KiteTab relay start / probe / stop, tabs over CDP (`websockets`), history, registration, one-time data move |
 | harness-skill | `harnesses/` | the managed skill: install, status, uninstall |
-| system | `paths`, `platforms/` | data directory, OS differences, local IPC, `launch_detached`, `find_program`, `command_line` |
+| system | `paths`, `platforms/` | data directory, OS differences, local IPC, `launch_detached`, `find_program`, `command_line`, `run_bounded` (the answer command: a timeout or interrupt kills its whole process tree) |
 
 External prerequisites: Node.js 22+ and `npm install -g kitetab` (0.1.1 or newer; it pins `agent-browser` and `chrome-devtools-mcp`).
 
@@ -170,7 +172,7 @@ Old `settings.json`: only `typesafe_env` is read; `browser_env` is ignored. Afte
 | rename fails otherwise | access | `PhonebookError`; never an empty new folder. A lost race is one where the new folder exists and the old one is gone |
 | both | access | new used, old untouched |
 
-The extension's worker is `history.js` (was `background.js`): a reused profile keeps the old worker script cached even after `loadUnpacked` with a newer version, and it went on calling the old host (reproduced on Linux, Chrome, 2026-12-26). If a later change to it is not picked up, rename the file again.
+The extension's worker is `history_worker.js` (was `history.js`, before that `background.js`): a reused profile keeps the old worker script cached even after `loadUnpacked` with a newer version, and it went on calling the old host (reproduced on Linux, Chrome, 2026-12-26). If a later change to it is not picked up, rename the file again.
 
 Old skill: `harness install` removes a `jev-bookmarks` `SKILL.md` only when it carries our old marker.
 

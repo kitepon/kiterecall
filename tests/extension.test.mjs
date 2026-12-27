@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-const source = readFileSync(new URL("../extension/history.js", import.meta.url), "utf8");
+const source = readFileSync(new URL("../extension/history_worker.js", import.meta.url), "utf8");
 
 function extension(history) {
   const port = {
@@ -40,10 +40,10 @@ test("履歴検索で期間と件数を明示する", async () => {
   const context = extension(async (value) => { query = value; return []; });
   await context.readHistory();
   assert.equal(query.startTime, 0);
-  assert.equal(query.maxResults, 5000);
+  assert.equal(query.maxResults, 1000000);
 });
 
-test("1万件超の履歴を分割取得し、古い一致ページも80候補へ残す", async () => {
+test("1万件超の履歴を一度で読み、古い一致ページも80候補へ残す", async () => {
   const now = Date.now();
   const entries = Array.from({ length: 10050 }, (_, index) => ({
     url: `https://example.com/page-${index}`,
@@ -52,16 +52,14 @@ test("1万件超の履歴を分割取得し、古い一致ページも80候補�
     lastVisitTime: now - index * 1000,
   }));
   let calls = 0;
-  const context = extension(async ({ startTime, endTime, maxResults }) => {
+  const context = extension(async ({ maxResults }) => {
     calls += 1;
-    return entries
-      .filter((entry) => entry.lastVisitTime >= startTime && entry.lastVisitTime < endTime)
-      .slice(0, maxResults);
+    return entries.slice(0, maxResults);
   });
   const history = await context.readHistory();
   const ranked = context.candidates("特別な口座", history);
   assert.equal(history.length, 10050);
-  assert.ok(calls > 3);
+  assert.equal(calls, 1);
   assert.equal(ranked.length, 80);
   assert.equal(ranked[0].url, "https://example.com/page-10049");
 });
