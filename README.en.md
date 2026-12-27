@@ -55,7 +55,7 @@ flowchart LR
 
 ## Install
 
-You need Python 3.12+, `uv`, Git, Google Chrome, Node.js 22+, [KiteTab](https://github.com/kitepon/kitetab) 0.1.2 or newer and a [TypeSafe](https://docs.typesafe.ai/) API key.
+You need Python 3.12+, `uv`, Git, Google Chrome, Node.js 22+, [KiteTab](https://github.com/kitepon/kitetab) 0.1.3 or newer and a [TypeSafe](https://docs.typesafe.ai/) API key.
 
 ```sh
 npm install -g kitetab@latest

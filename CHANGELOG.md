@@ -4,7 +4,7 @@
 
 - 名前を Jev Bookmarks から KiteRecall に変えた。コマンドは `kiterecall` にした。
 - `run` を廃止し、`open`（選んで開く）と `keep`（判定して記録）に分けた。ページの操作は呼び出したAIが、`kiterecall mcp`（chrome-devtools-mcp）か `kiterecall ab`（agent-browser）で行う。
-- 専用Chrome、履歴拡張、Native Messaging hostを廃止した。普段使うChromeを、[KiteTab](https://github.com/kitepon/kitetab) の共有の中継で操作する。KiteTab 0.1.2以上とNode.js 22以上が要る。Chromeのリモートデバッグを有効にする。
+- 専用Chrome、履歴拡張、Native Messaging hostを廃止した。普段使うChromeを、[KiteTab](https://github.com/kitepon/kitetab) の共有の中継で操作する。KiteTab 0.1.3以上とNode.js 22以上が要る。Chromeのリモートデバッグを有効にする。
 - 履歴は、Chromeの `History` を一時フォルダーへ写して読む。最後に使ったプロファイルを選び、`KITERECALL_CHROME_PROFILE` で指定もできる。日本語の目的でも、語の一致で候補を並べる。
 - 中継は、接続先ファイルの鍵を持つことを確かめてから使う。古いKiteTabは、更新の案内を出して使わない。
 - `jev-ultrafast` と `browser-harness` への依存を外した。

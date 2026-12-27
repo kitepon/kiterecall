@@ -25,7 +25,9 @@ from .platforms import BrowserSetupError
 DEFAULT_PORT = 9223  # kitetab の既定
 START_SECONDS = 10
 _PROOF_KEY = re.compile(r"(?:[0-9a-f]{2}){16,}")
-_TOO_OLD = "kitetab 0.1.2 or newer is required. Run: npm install -g kitetab@latest"
+_VERSION = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)(?:-[0-9A-Za-z.-]+)?")
+_MIN_KITETAB = (0, 1, 3)  # これより前の中継は、Chromeのポートの持ち主を確かめない
+_TOO_OLD = "kitetab 0.1.3 or newer is required. Run: npm install -g kitetab@latest"
 
 
 def state_file() -> Path:
@@ -41,11 +43,20 @@ def _endpoint(path: Path) -> dict | None:
         return None
 
 
+def _usable(state: dict) -> bool:
+    """本人確認ができ、版が足りている中継の接続先か。"""
+    key, version = state.get("proofKey"), state.get("version")
+    found = _VERSION.fullmatch(version) if isinstance(version, str) else None
+    return bool(
+        isinstance(key, str) and _PROOF_KEY.fullmatch(key) and found
+        and tuple(map(int, found.groups())) >= _MIN_KITETAB
+    )
+
+
 def read_state() -> dict | None:
-    """本人確認のできる中継の接続先。"""
+    """使える中継の接続先。"""
     state = _endpoint(state_file())
-    key = state.get("proofKey") if state else None
-    return state if isinstance(key, str) and _PROOF_KEY.fullmatch(key) else None
+    return state if state and _usable(state) else None
 
 
 def _connect(state: dict, path: str, headers: dict, open_timeout: float, close_timeout: float):
@@ -134,7 +145,7 @@ def ensure() -> None:
         executable = kitetab()
         command = [executable, "relay", "--user-data-dir", str(chrome_user_data_dir()), "--state-file", str(path)]
         old = _endpoint(path)
-        if old and "proofKey" not in old:
+        if old and not _usable(old):
             _shutdown_unverified(old)
         # 古い接続先を消し、下の待ちが新しい中継の書いた内容だけを見るようにする。
         path.unlink(missing_ok=True)
@@ -146,7 +157,7 @@ def ensure() -> None:
         deadline = time.monotonic() + START_SECONDS
         while not running():
             new = _endpoint(path)
-            if new and "proofKey" not in new:
+            if new and not _usable(new):
                 _shutdown_unverified(new)
                 path.unlink(missing_ok=True)
                 raise BrowserSetupError(_TOO_OLD)
