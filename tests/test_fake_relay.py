@@ -1,6 +1,8 @@
 """中継とのやりとりを、本物の通信と本物のコードで確かめる。中継の側だけが偽物。"""
 
 import json
+import shutil
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -70,6 +72,21 @@ def test_open_and_find_a_tab_through_the_relay(fake: FakeRelay):
     with pytest.raises(tab.PageError, match="No tab shows"):
         tab.find_page("https://example.com/other")
     assert set(fake.paths) == {"ab-kiterecall"}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="読み取りの式の実行にNode.jsを使う")
+def test_the_read_expression_is_not_shadowed_by_named_elements():
+    # name="title" などの要素は、documentの同名のプロパティを隠す（実物のHTMLの仕様）。
+    script = (
+        "class Document { get title() { return 'Title' } get body() { return {innerText: 'Body text'} }"
+        " get readyState() { return 'complete' } }\n"
+        "const document = Object.create(Document.prototype);\n"
+        "for (const name of ['title', 'body', 'readyState']) Object.defineProperty(document, name, {value: {}});\n"
+        "const location = {href: 'https://example.com/'};\n"
+        f"console.log(JSON.stringify({tab._READ}))"
+    )
+    done = subprocess.run([shutil.which("node"), "-e", script], capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == ["https://example.com/", "Title", "Body text", "complete"]
 
 
 def test_probe_and_stop_the_relay(fake: FakeRelay):
