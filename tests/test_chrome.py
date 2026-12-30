@@ -208,3 +208,28 @@ def test_operation_tools_get_the_shared_relay_without_judge_keys(monkeypatch, co
     assert cli._operate(command, []) == 0
     rest = (cli.relay.running, cli.relay.ensure) if command == "mcp" else ()
     assert steps == ["ensure", (str(cli.relay.state_file()), False, rest)]
+
+
+@pytest.mark.parametrize("content", [None, _state(proofKey=KEY, version="0.1.3")])
+def test_kitetab_1_starts_no_relay_and_keeps_the_endpoint_file(launched, monkeypatch, content):
+    _kitetab_prints(monkeypatch, "1.0.0\n")
+    if content:
+        relay.state_file().parent.mkdir(parents=True)
+        relay.state_file().write_text(content, encoding="utf-8")
+    with pytest.raises(platforms.BrowserSetupError, match="KiteTab extension"):
+        relay.ensure()
+    assert not launched
+    assert not content or relay.state_file().read_text(encoding="utf-8") == content
+
+
+@pytest.mark.parametrize("extra", [{"proofKey": KEY, "version": "1.0.0"}, {}])
+def test_a_dead_extension_host_file_is_never_deleted_or_replaced(launched, monkeypatch, extra):
+    """入っている kitetab が0.xでも、拡張機能のホストの接続先には触れない。"""
+    stopped = []
+    monkeypatch.setattr(relay, "_shutdown_unverified", stopped.append)
+    relay.state_file().parent.mkdir(parents=True)
+    content = _state(mode="extension", **extra)
+    relay.state_file().write_text(content, encoding="utf-8")
+    with pytest.raises(platforms.BrowserSetupError, match="KiteTab extension"):
+        relay.ensure()
+    assert (launched, stopped, relay.state_file().read_text(encoding="utf-8")) == ([], [], content)

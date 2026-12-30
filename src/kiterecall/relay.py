@@ -1,5 +1,6 @@
-"""普段使うChromeのKiteTab中継。公開の入口（``kitetab relay``、接続先ファイル、CDPの口）だけを使う。
+"""普段使うChromeのKiteTab中継か拡張機能のホスト。公開の入口（``kitetab relay``、接続先ファイル、CDPの口）だけを使う。
 
+KiteTab 1.0では拡張機能のホストが接続先を書くので、ここからは何も起動せず、そのファイルも消さない。
 中継はほかの利用者と共有するので、止めるのは版の古い中継と、以前の専用の中継だけ。
 """
 
@@ -30,6 +31,14 @@ _PROOF_KEY = re.compile(r"(?:[0-9a-f]{2}){16,}")
 _VERSION = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)(?:-[0-9A-Za-z.-]+)?")
 _MIN_KITETAB = (0, 1, 3)  # これより前の中継は、Chromeのポートの持ち主を確かめない
 _TOO_OLD = "kitetab 0.1.3 or newer is required. Run: npm install -g kitetab@latest"
+_EXTENSION_KITETAB = (1, 0, 0)  # これ以降は中継でなく、拡張機能でChromeとつなぐ
+
+
+def _no_host(path: Path) -> BrowserSetupError:
+    return BrowserSetupError(
+        "KiteTab does not answer. Open Google Chrome with the KiteTab extension (first time: run npx kitetab setup,"
+        f" then agree in the KiteTab popup) and run again. Endpoint file: {path}"
+    )
 
 
 def state_file() -> Path:
@@ -124,8 +133,8 @@ def kitetab() -> str:
     return executable
 
 
-def _require_supported(executable: str) -> None:
-    """これから起動する ``kitetab`` が使える版かを、動いている中継を止める前に確かめる。"""
+def _installed_version(executable: str) -> tuple[int, ...]:
+    """入っている ``kitetab`` の版。使えない版なら、中継を止めたりファイルを消したりする前に知らせる。"""
     os_layer = platforms.current()
     line = os_layer.command_line([executable, "--version"])
     try:
@@ -139,8 +148,10 @@ def _require_supported(executable: str) -> None:
     found = _VERSION.fullmatch(out.strip())
     if not found:
         raise BrowserSetupError(f"Cannot start the KiteTab relay: kitetab --version printed {out.strip()!r}")
-    if tuple(map(int, found.groups())) < _MIN_KITETAB:
+    version = tuple(map(int, found.groups()))
+    if version < _MIN_KITETAB:
         raise BrowserSetupError(_TOO_OLD)
+    return version
 
 
 def _port_free(port: int) -> bool:
@@ -163,11 +174,14 @@ def ensure() -> None:
     with FileLock(path.with_name(f"{path.name}.lock"), timeout=30, mode=0o600):
         if running():
             return
-        executable = kitetab()
-        command = [executable, "relay", "--user-data-dir", str(chrome_user_data_dir()), "--state-file", str(path)]
         old = _endpoint(path)
+        if old and old.get("mode") == "extension":
+            raise _no_host(path)
+        executable = kitetab()
+        if _installed_version(executable) >= _EXTENSION_KITETAB:
+            raise _no_host(path)
+        command = [executable, "relay", "--user-data-dir", str(chrome_user_data_dir()), "--state-file", str(path)]
         if old and not _usable(old):
-            _require_supported(executable)
             _shutdown_unverified(old)
         # 古い接続先を消し、下の待ちが新しい中継の書いた内容だけを見るようにする。
         path.unlink(missing_ok=True)

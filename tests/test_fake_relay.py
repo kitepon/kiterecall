@@ -457,3 +457,8 @@ def test_a_port_that_never_answers_is_given_up_quickly(monkeypatch, upgrades):
         assert time.monotonic() - started < 5
         release.set()
         stalled.shutdown()
+
+
+def test_an_extension_host_failure_does_not_ask_for_remote_debugging():
+    message = tab._why_no_chrome(TimeoutError(), extension=True)
+    assert "KiteTab extension" in message and "remote" not in message.lower()
