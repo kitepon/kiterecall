@@ -447,6 +447,7 @@ def test_a_port_that_never_answers_is_given_up_quickly(monkeypatch, upgrades):
         raise RuntimeError("not started in this test")
 
     monkeypatch.setattr(relay, "kitetab", lambda: "kitetab")
+    monkeypatch.setattr(relay, "_installed_version", lambda executable: (0, 1, 3))
     monkeypatch.setattr(relay.platforms.current(), "launch_detached", refuse)
     with socket.create_server(("127.0.0.1", 0)) as silent, serve(lambda c: release.wait(20), "127.0.0.1", 0) as stalled:
         threading.Thread(target=stalled.serve_forever, daemon=True).start()
