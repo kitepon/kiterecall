@@ -1,6 +1,6 @@
 [project]
 name = "kiterecall"
-version = "0.4.1"
+version = "0.5.0"
 description = "行ったことのあるページを電話帳とChrome履歴から選んで開き直し、役立ったページをプロジェクトごとに記録する"
 license = "MIT"
 readme = "README.md"
