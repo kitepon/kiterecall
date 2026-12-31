@@ -36,8 +36,8 @@ _EXTENSION_KITETAB = (1, 0, 0)  # これ以降は中継でなく、拡張機能�
 
 def _no_host(path: Path) -> BrowserSetupError:
     return BrowserSetupError(
-        "KiteTab does not answer. Open Google Chrome with the KiteTab extension (first time: run npx kitetab setup,"
-        f" then agree in the KiteTab popup) and run again. Endpoint file: {path}"
+        "KiteTab does not answer. Open Google Chrome with the KiteTab extension (first time:"
+        f" run npx kitetab@latest setup, then agree in the KiteTab popup) and run again. Endpoint file: {path}"
     )
 
 

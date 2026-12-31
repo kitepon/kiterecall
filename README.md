@@ -71,7 +71,7 @@ kiterecall harness install
 
 KiteRecallは、普段使っているGoogle Chromeをそのまま使います。履歴もログイン状態もそのChromeのものです。つなぎ方は[KiteTab](https://github.com/kitepon/kitetab)の版で変わります。
 
-- KiteTab 1.0以上: KiteTabの拡張機能でつなぎます。一度だけ `npx kitetab setup` を実行し、KiteTabのポップアップで同意してください。KiteRecallは中継を起動しないので、拡張機能を入れたChromeを開いておきます。
+- KiteTab 1.0以上: KiteTabの拡張機能でつなぎます。一度だけ `npx kitetab@latest setup` を実行し、KiteTabのポップアップで同意してください。KiteRecallは中継を起動しないので、拡張機能を入れたChromeを開いておきます。
 - KiteTab 0.x: 一度だけ、Chromeで `chrome://inspect/#remote-debugging` を開いてリモートデバッグを有効にしてください。接続時にChromeが許可を求めたら「許可」を選びます。中継はKiteTabのもので、ほかのKiteTab利用者と共有し、必要な時にKiteRecallが起動します。
 
 下の表の「中継」に関する説明は、KiteTab 0.xの場合です。
