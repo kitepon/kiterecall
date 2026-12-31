@@ -43,7 +43,7 @@ def _print(payload: dict | list) -> None:
 USAGE = {
     "mcp": "usage: kiterecall mcp [--help] [--version]\n\n"
     "MCP server (chrome-devtools-mcp) on stdio for the tabs KiteRecall opened. It takes no arguments.\n"
-    "It uses your everyday Chrome through the shared KiteTab relay.",
+    "It uses your everyday Chrome through KiteTab.",
     "ab": "usage: kiterecall ab <agent-browser command> [args...]\n\n"
     "Runs an agent-browser command against the KiteRecall tabs in your everyday Chrome.\n"
     "Example: kiterecall ab snapshot\n"

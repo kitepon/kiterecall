@@ -110,7 +110,7 @@ class _Cdp:
             self._send("Page.handleJavaScriptDialog", {"accept": False}, self.alert_session)
 
 
-def _why_no_chrome(exc: Exception, answered: bool = False) -> str:
+def _why_no_chrome(exc: Exception, answered: bool = False, extension: bool = False) -> str:
     """中継が閉じた理由と返事の時間切れを、利用者が次にすることの分かる文にする。"""
     if answered:
         return (
@@ -119,6 +119,11 @@ def _why_no_chrome(exc: Exception, answered: bool = False) -> str:
         )
     received = exc.rcvd if isinstance(exc, websockets.ConnectionClosed) else None
     reason = received.reason if received else (str(exc) if isinstance(exc, ConnectionError) else "")
+    if extension:  # KiteTab 1.0の拡張機能で接続している。リモートデバッグは使わない
+        return (
+            f"Cannot connect to Google Chrome ({reason or exc}). Check that Google Chrome is open with the KiteTab"
+            " extension and run the command again."
+        )
     setting = "chrome://inspect/#remote-debugging"
     if reason.startswith("ENOENT DevToolsActivePort"):
         return f"Remote debugging is off. Open Google Chrome, turn it on at {setting}, then click Allow when asked."
@@ -155,7 +160,8 @@ def _browser():
             cdp = _Cdp(connection)
             yield cdp
     except (OSError, TimeoutError, ValueError, websockets.WebSocketException) as exc:
-        raise PageError(_why_no_chrome(exc, answered=bool(cdp and cdp.answered))) from exc
+        answered = bool(cdp and cdp.answered)
+        raise PageError(_why_no_chrome(exc, answered, extension=state.get("mode") == "extension")) from exc
 
 
 def _attach(cdp: _Cdp, target: str) -> str:

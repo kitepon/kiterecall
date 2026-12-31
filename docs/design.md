@@ -21,14 +21,14 @@ graph LR
   end
   AI -->|"open, keep"| CLI
   AI -->|"operates the tab"| TOOL["chrome-devtools-mcp / agent-browser"]
-  TOOL --> RL["shared KiteTab relay"]
+  TOOL --> RL["shared KiteTab relay or extension host"]
   CH -->|"CDP + token, proofKey proof"| RL
   RL --> C["everyday Chrome"]
   CH -->|"copy, never write"| H[("profile History")]
   TS --> API["TypeSafe API or TYPESAFE_ANSWER_COMMAND"]
 ```
 
-KiteTab is used only through its public CLI (`kitetab relay`, `kitetab mcp`, `kitetab ab`), its endpoint file and its CDP endpoint. There is no extension, Native Messaging host or second Chrome.
+KiteTab is used only through its public CLI (`kitetab relay`, `kitetab mcp`, `kitetab ab`), its endpoint file and its CDP endpoint. KiteRecall ships no extension, Native Messaging host or second Chrome: with KiteTab 1.0 the endpoint is KiteTab's own extension host (endpoint file with `mode: "extension"`), which serves the same proof, probe and CDP paths as the relay.
 
 ## 2. Data flow
 
@@ -86,7 +86,8 @@ KiteRecall needs `kitetab` 0.1.3 or newer (the endpoint file carries `version`).
 | `/devtools/browser/ab-<scope>` (Bearer) | the wire scope of `ab --scope` and `mcp --scope`; `open` / `keep` connect to the same one; tabs survive disconnect |
 | `/devtools/browser/_probe/close` (Bearer) | 101 then close 1000, without touching Chrome: the liveness and ownership probe |
 | `/devtools/browser/_probe/shutdown` (Bearer) | the relay exits 0; used only on an older relay (no `proofKey`, no `version`, or older than 0.1.3) and on the private relay of an older KiteRecall |
-| `kitetab --version` | prints `X.Y.Z`, exit 0 (a CLI too old to know it exits 64); asked within 5 s, without `TYPESAFE_*`, before an older relay is stopped |
+| `kitetab --version` | prints `X.Y.Z`, exit 0 (a CLI too old to know it exits 64); asked within 5 s, without `TYPESAFE_*`, when nothing answers, before anything is stopped, deleted or started. 1.0.0 or newer: KiteRecall starts no relay |
+| endpoint file `mode: "extension"` | written by the extension host of KiteTab 1.0, removed by it on exit. KiteRecall never deletes or rewrites such a file and never sends that host `/shutdown` |
 | `kitetab mcp\|ab --scope NAME` with `KITETAB_STATE_FILE`; `ab --b64` | operation tools; `--b64` keeps arguments intact through the Windows `.cmd` shim. They read F again, so a running registration survives a relay restart. They do not verify the proof themselves |
 
 The endpoint file is `KITETAB_STATE_FILE` (`~` expanded, must be absolute), else `~/.config/kitetab/endpoint`. A scope matches `^(?!-)[A-Za-z0-9_-]{1,48}$`, so it never becomes an ephemeral `mcp-*` scope whose tabs close on disconnect.
@@ -121,7 +122,7 @@ The phonebook of a project is `data_dir()/phonebooks/<sha256 hex of normcase(git
 | keep: FIND | Chrome answers the read with an error, or with an unreadable result (exception or unexpected value) | `PageError`: may still be loading, wait or reload the tab and rerun (never claims a stuck script or 30 s wait); nothing saved |
 | keep: JUDGE | p >= 0.75 / below | SAVE / END saved:false |
 | keep: JUDGE, SAVE | TypeSafe / lock / I/O error | error; old phonebook intact; tab stays, rerun |
-| open: OPEN, keep: FIND | Chrome cannot be reached before any reply: the relay closes with a reason | `PageError`: the cause and the next step when known (open Chrome, turn on chrome://inspect/#remote-debugging, click Allow, macOS Privacy & Security), else the relay's reason with check-Chrome-and-rerun; nothing saved |
+| open: OPEN, keep: FIND | Chrome cannot be reached before any reply: the relay closes with a reason | `PageError`: the cause and the next step when known (open Chrome, turn on chrome://inspect/#remote-debugging, click Allow, macOS Privacy & Security), else the relay's reason with check-Chrome-and-rerun; on an extension host (`mode: "extension"`) only check Chrome and the KiteTab extension, then rerun; nothing saved |
 | open: OPEN, keep: FIND | Chrome sends no reply before the timeout | `PageError`: Chrome did not answer (click Allow if shown, or restart Chrome, then rerun); nothing saved |
 | open: OPEN, keep: FIND | after a reply from Chrome, the connection is lost (the relay closes for any reason, or answers `upstream closed`), or a command other than `open`'s navigation and page reading and `keep`'s page reading gets no answer in 30 s (after a `keep` read without an answer, this is the detach) | `PageError`: the connection was lost or Chrome stopped answering; check that Chrome is open and run again (never the Allow prompt); nothing saved. `open` tries to close its new tab (at most 2 s); if Chrome is still running, the tab may remain |
 | any | killed | the tab may remain; visible to the scope, closed by the agent tool |
@@ -132,11 +133,13 @@ The phonebook of a project is `data_dir()/phonebooks/<sha256 hex of normcase(git
 |---|---|---|
 | UP (the probe is answered with the right proof) | ensure | unchanged; the relay keeps the Chrome user data directory it was started with. When this call's directory (5.3) differs, history is read from this call's and tabs open in the relay's, without an error, until the relay is replaced: the `kitetab relay` process ends (or a reboot) and the next KiteRecall command starts it with that command's value; a KiteTab service is installed again with the new value |
 | DOWN, `kitetab` missing | ensure | `BrowserSetupError` |
-| DOWN (no file, no answer, wrong or missing proof) | ensure | under a lock next to the endpoint file (30 s), probed again inside: for a file with `url` + `token` but no `proofKey`, or with no `version` or one older than 0.1.3, first `kitetab --version` (next row), then a best-effort shutdown; the file is deleted; `kitetab relay` starts detached on 9223, or on 0 when 9223 is taken |
-| DOWN, older relay in the file | `kitetab --version` is older than 0.1.3 or exits 64; or it fails, takes over 5 s or prints no version | `BrowserSetupError` naming the upgrade, or `Cannot start the KiteTab relay`; the older relay and its file are untouched, so upgrading `kitetab` and rerunning recovers |
+| DOWN, the file says `mode: "extension"`, or `kitetab --version` is 1.0.0 or newer | ensure | `BrowserSetupError`: open Chrome with the KiteTab extension (first time: `npx kitetab setup`), naming the endpoint file. Nothing is stopped, deleted or started; the next call after the host is up succeeds |
+| DOWN (no file, no answer, wrong or missing proof), `kitetab` 0.x | ensure | under a lock next to the endpoint file (30 s), probed again inside: `kitetab --version` (next row); for a file with `url` + `token` but no `proofKey`, or with no `version` or one older than 0.1.3, a best-effort shutdown; the file is deleted; `kitetab relay` starts detached on 9223, or on 0 when 9223 is taken |
+| DOWN, `kitetab` unusable | `kitetab --version` is older than 0.1.3 or exits 64; or it fails, takes over 5 s or prints no version | `BrowserSetupError` naming the upgrade, or `Cannot start the KiteTab relay`; the older relay and its file are untouched, so upgrading `kitetab` and rerunning recovers |
 | STARTING | the new file has no `proofKey`, no `version`, or one older than 0.1.3 (`kitetab` older than 0.1.3) | best-effort shutdown, file deleted, `BrowserSetupError` naming the upgrade |
 | STARTING | no proven answer in 10 s | `BrowserSetupError` with the command to run by hand |
 | UP | Chrome restarts, or remote debugging is off | the relay stays up; the next client connects again. Chrome may ask the user to **Allow** |
+| UP (extension host) | Chrome quits or the extension stops | the host exits and removes its file: DOWN, extension rows above |
 | UP | `install` / `uninstall` | unchanged: the shared relay is never stopped |
 | UP, restarted after the tab was opened | keep | the old tab stays open in Chrome but belongs to no scope (the operation tools do not see it either): `PageError` (no tab shows this URL), nothing saved; open the URL again in this scope |
 | any | reboot | DOWN; the next command starts it with new secrets |

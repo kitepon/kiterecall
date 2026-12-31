@@ -44,7 +44,7 @@ flowchart LR
 | `open '<目的>'` | 入口を選んで背面のタブで開く。合うページが無ければ `no_entry`（タブは開かない） |
 | `keep '<目的>' '<URL>'` | そのURLを表示しているタブを読み、役立てば記録する。タブは閉じない |
 | `mcp` | 開いたタブ向けのMCPサーバー（`chrome-devtools-mcp`）を動かす |
-| `ab <引数...>` | `agent-browser` のコマンドを実行する。必要ならKiteTabの中継を起動する |
+| `ab <引数...>` | `agent-browser` のコマンドを実行する。KiteTab 0.xでは、必要なら中継を起動する |
 | `install [--typesafe-env <ファイル>]` | この端末を設定する。省略すると、今か jev-bookmarks の設定が指す環境ファイルを使う |
 | `uninstall` | 設定とスキルを消す。Chrome、共有の中継、電話帳は残る |
 | `harness install [harness...]` | `claude`・`codex`・`cursor`・`grok` にスキルを入れる（省略時は検出できた全部） |
@@ -55,7 +55,7 @@ flowchart LR
 
 ## 導入
 
-Python 3.12以上、`uv`、Git、Google Chrome、Node.js 22以上、[KiteTab](https://github.com/kitepon/kitetab) 0.1.3以上、[TypeSafe](https://docs.typesafe.ai/)のAPIキーが必要です。
+Python 3.12以上、`uv`、Git、Google Chrome、Node.js 22以上、[KiteTab](https://github.com/kitepon/kitetab) 0.1.3以上（1.0対応）、[TypeSafe](https://docs.typesafe.ai/)のAPIキーが必要です。
 
 ```sh
 npm install -g kitetab@latest
@@ -69,7 +69,12 @@ kiterecall harness install
 
 `typesafe.env` には `TYPESAFE_API_KEY` を書きます。キーを端末に置きたくない時は、代わりに `TYPESAFE_ANSWER_COMMAND` へコマンドを書くと、要求JSONを標準入力で渡し、TypeSafeの応答JSONを標準出力から受け取ります（両方あるときはコマンドを優先します）。このファイルはリポジトリに置かないでください。
 
-KiteRecallは、普段使っているGoogle Chromeをそのまま使います。履歴もログイン状態もそのChromeのものです。一度だけ、Chromeで `chrome://inspect/#remote-debugging` を開いてリモートデバッグを有効にしてください。接続時にChromeが許可を求めたら「許可」を選びます。中継は[KiteTab](https://github.com/kitepon/kitetab)のもので、ほかのKiteTab利用者と共有します。
+KiteRecallは、普段使っているGoogle Chromeをそのまま使います。履歴もログイン状態もそのChromeのものです。つなぎ方は[KiteTab](https://github.com/kitepon/kitetab)の版で変わります。
+
+- KiteTab 1.0以上: KiteTabの拡張機能でつなぎます。一度だけ `npx kitetab setup` を実行し、KiteTabのポップアップで同意してください。KiteRecallは中継を起動しないので、拡張機能を入れたChromeを開いておきます。
+- KiteTab 0.x: 一度だけ、Chromeで `chrome://inspect/#remote-debugging` を開いてリモートデバッグを有効にしてください。接続時にChromeが許可を求めたら「許可」を選びます。中継はKiteTabのもので、ほかのKiteTab利用者と共有し、必要な時にKiteRecallが起動します。
+
+下の表の「中継」に関する説明は、KiteTab 0.xの場合です。
 
 | 環境変数 | 意味 |
 | --- | --- |
