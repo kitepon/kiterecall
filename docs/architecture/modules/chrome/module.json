@@ -1,24 +1,6 @@
 {
-  "title": "chrome: everyday Chrome, shared relay, tabs and history",
   "owner": "kitepon",
-  "scope": "Shared KiteTab relay start and ownership proof, scope tabs, read-only snapshot of the Chrome history, profile selection and ranking.",
-  "provides": [
-    "relay, history status, search, open_page, find_page, canonical"
-  ],
-  "uses": [
-    {
-      "module": "system",
-      "port": "OS adapter, data dir, atomic write"
-    },
-    {
-      "module": "system",
-      "port": "find_program, command_line"
-    },
-    {
-      "module": "system",
-      "port": "BrowserSetupError"
-    }
-  ],
+  "external": false,
   "source": [
     "src/kiterecall/relay.py",
     "src/kiterecall/history.py",

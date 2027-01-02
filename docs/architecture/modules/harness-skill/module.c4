@@ -1,0 +1,55 @@
+model {
+  harness-skill = module 'harness-skill' {
+    description 'Installs, reports and removes the managed kiterecall SKILL.md for each AI harness.'
+    metadata { stateless 'Skill files are installed, checked or removed in one idempotent call; no state is kept across runs' }
+
+    p_skill = port 'skill' {
+      metadata {
+        entry [
+          'src/kiterecall/harnesses/__init__.py#install',
+          'src/kiterecall/harnesses/__init__.py#status',
+          'src/kiterecall/harnesses/__init__.py#uninstall',
+          'src/kiterecall/harnesses/__init__.py#HarnessError',
+          'src/kiterecall/harnesses/__init__.py#ALL'
+        ]
+      }
+    }
+
+    manager = part 'manager' { metadata { source 'src/kiterecall/harnesses/__init__.py' } }
+    adapters = part 'adapters' {
+      metadata {
+        source [
+          'src/kiterecall/harnesses/claude.py',
+          'src/kiterecall/harnesses/codex.py',
+          'src/kiterecall/harnesses/cursor.py',
+          'src/kiterecall/harnesses/grok.py'
+        ]
+      }
+    }
+    skill_files = store 'SKILL.md files'
+  }
+
+  harness-skill.manager -[calls]-> harness-skill.adapters
+  harness-skill.manager -[calls]-> platform.p_paths
+  harness-skill.adapters -[calls]-> platform.p_platforms
+  harness-skill.manager -[reads]-> harness-skill.skill_files {
+    metadata { caller 'src/kiterecall/harnesses/__init__.py#_read_skill' }
+  }
+  harness-skill.manager -[writes]-> harness-skill.skill_files {
+    metadata { caller 'src/kiterecall/harnesses/__init__.py#install' }
+  }
+}
+
+views {
+  view harness_skill_function of harness-skill {
+    title 'harness-skill'
+    include *, * -> harness-skill, harness-skill -> *
+  }
+
+  dynamic view harness_skill_install {
+    title 'Install managed SKILL.md'
+    run.cli -> harness-skill.p_skill 'install(names)'
+    harness-skill.manager -> harness-skill.adapters 'detect(), skill_dir()'
+    harness-skill.manager -> harness-skill.skill_files 'check marker, write atomically'
+  }
+}

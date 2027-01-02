@@ -1,0 +1,42 @@
+model {
+  platform = module 'platform' {
+    description 'Data and Chrome directories and OS adapter helpers.'
+    metadata { stateless 'OS adapter helpers; each call reads the environment or runs one process and keeps no state' }
+
+    p_paths = port 'paths' { metadata { entry 'src/kiterecall/paths.py' } }
+    p_platforms = port 'platforms' { metadata { entry 'src/kiterecall/platforms/__init__.py' } }
+
+    paths = part 'paths' { metadata { source 'src/kiterecall/paths.py' } }
+    platforms = part 'platforms' { metadata { source 'src/kiterecall/platforms/' } }
+  }
+
+  platform.paths -[calls]-> platform.platforms
+  platform.platforms -[wire]-> system.p_programs 'OS commands (systemd-run, systemctl)' {
+    metadata { caller 'src/kiterecall/platforms/linux.py#launch_detached' }
+  }
+  platform.platforms -[wire]-> system.p_programs 'child process pipe and wait' {
+    metadata { caller 'src/kiterecall/platforms/__init__.py#communicate_or_kill' }
+  }
+  platform.platforms -[wire]-> system.p_programs 'detached child process (macOS)' {
+    metadata { caller 'src/kiterecall/platforms/macos.py#launch_detached' }
+  }
+  platform.platforms -[wire]-> system.p_programs 'bounded command and ps (POSIX)' {
+    metadata { caller 'src/kiterecall/platforms/posix.py#run_bounded' }
+  }
+  platform.platforms -[wire]-> system.p_programs 'bounded command, taskkill, WMI, cmd (Windows)' {
+    metadata { caller 'src/kiterecall/platforms/windows.py#run_bounded' }
+  }
+}
+
+views {
+  view platform_function of platform {
+    title 'platform'
+    include *, * -> platform, platform -> *
+  }
+
+  dynamic view platform_launch {
+    title 'Launch a detached child process'
+    chrome.relay -> platform.p_platforms 'launch_detached(command)'
+    platform.platforms -> system.p_programs 'start without TYPESAFE_*'
+  }
+}

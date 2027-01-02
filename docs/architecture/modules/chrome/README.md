@@ -1,13 +1,6 @@
 # chrome
 
-```mermaid
-graph LR
-  RY["relay"] -->|"prove, probe; start (kitetab 0.x only)"| KT[["shared kitetab relay, or the KiteTab 1.0 extension host"]] --> CH[["everyday Chrome"]]
-  TAB["tab"] --> RY
-  TAB --> KT
-  HI["history"] -->|"lstat, copy"| DB[("profile History, -wal, -journal")]
-  HI -->|"SQLite read"| TMP[("private temporary copy")]
-```
+See [module.c4](module.c4) for ports, parts, stores, connections, and flows.
 
 ## Contract
 

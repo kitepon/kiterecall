@@ -1,19 +1,6 @@
 # run
 
-```mermaid
-graph LR
-  CLI["cli"] --> R["runner"]
-  R --> PB["phonebook"]
-  R --> TS["typesafe"]
-  CLI --> ST["settings"]
-  CLI --> PB
-  R --> C[["chrome: ensure, search, open_page, find_page"]]
-  CLI --> C2[["chrome: relay, history status"]]
-  CLI --> HS[["harness-skill: install, status, uninstall"]]
-  CLI --> MS["mcp_stdio"] --> KT[["kitetab mcp / ab"]]
-  CLI --> KT
-  CLI --> S[["system"]]
-```
+See [module.c4](module.c4) for ports, parts, stores, connections, and flows.
 
 ## Contract
 

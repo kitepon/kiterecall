@@ -1,10 +1,6 @@
 # harness-skill
 
-```mermaid
-graph LR
-  I["install, status, uninstall"] --> A["claude, codex, cursor, grok"]
-  I --> F[("SKILL.md")]
-```
+See [module.c4](module.c4) for ports, parts, stores, connections, and flows.
 
 ## Contract
 

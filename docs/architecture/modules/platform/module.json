@@ -1,0 +1,9 @@
+{
+  "owner": "kitepon",
+  "external": false,
+  "source": [
+    "src/kiterecall/paths.py",
+    "src/kiterecall/platforms/",
+    "tests/test_platforms.py"
+  ]
+}
