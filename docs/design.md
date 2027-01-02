@@ -8,44 +8,13 @@ Successor of `jev-bookmarks`.
 
 ## 1. Function diagram
 
-```mermaid
-graph LR
-  AI["Calling agent"]
-  subgraph KiteRecall
-    CLI["cli"] --> R["run: open / keep"]
-    R --> PB["phonebook"]
-    R --> TS["typesafe"]
-    R --> CH["chrome: relay / tab / history"]
-    CLI --> HS["harness-skill"]
-    CH --> SY["system: OS adapter"]
-  end
-  AI -->|"open, keep"| CLI
-  AI -->|"operates the tab"| TOOL["chrome-devtools-mcp / agent-browser"]
-  TOOL --> RL["shared KiteTab relay or extension host"]
-  CH -->|"CDP + token, proofKey proof"| RL
-  RL --> C["everyday Chrome"]
-  CH -->|"copy, never write"| H[("profile History")]
-  TS --> API["TypeSafe API or TYPESAFE_ANSWER_COMMAND"]
-```
+See `docs/architecture/house.c4` and each module's `docs/architecture/modules/<id>/module.c4` (`diagrams show` prints them as Mermaid).
 
 KiteTab is used only through its public CLI (`kitetab relay`, `kitetab mcp`, `kitetab ab`), its endpoint file and its CDP endpoint. KiteRecall ships no extension, Native Messaging host or second Chrome: with KiteTab 1.0 the endpoint is KiteTab's own extension host (endpoint file with `mode: "extension"`), which serves the same proof, probe and CDP paths as the relay.
 
 ## 2. Data flow
 
-```mermaid
-flowchart TD
-  G["open goal"] --> P[("data_dir/phonebooks/hash of git root/bookmarks.json")]
-  P -->|"up to 80"| C1{"Jev choice: title + host/path"}
-  C1 -->|"none"| H["history snapshot: up to 80 ranked candidates"] --> C2{"Jev choice"}
-  C2 -->|"none"| NE["no_entry: no tab opened"]
-  C1 -->|"url"| T["background tab in scope"]
-  C2 -->|"url"| T
-  T --> O["result: url, title, text, tab"]
-  O --> A["agent operates the tab"]
-  A --> K["keep goal url"] --> F{"tab in scope with that url"} --> J{"Jev noul: host/path, title, masked text <= 1800"}
-  J -->|"p >= 0.75"| S[("remember goal, url, title, useful_at")]
-  J -->|"p < 0.75"| N["saved: false"]
-```
+See the dynamic views in `docs/architecture/modules/*/module.c4` (`diagrams show` lists them).
 
 Masking before sending page text: every e-mail address (`[EMAIL]`, ASCII-bounded so Japanese text after it stays), then every run of digits of any length, half or full width, including digits joined by `, . - /`, dashes or spaces (`[NUM]`: amounts, card, phone, postal, account numbers and PINs); a run ends on a digit and the surrounding text stays. Titles and paths are not masked. A candidate or page URL is sent as host, non-default port and path: never userinfo.
 
@@ -100,13 +69,13 @@ No state is carried between calls except the Chrome tab and the phonebook.
 
 The phonebook of a project is `data_dir()/phonebooks/<sha256 hex of normcase(git root)>/bookmarks.json` (folders `0700`, file `0600`). Nothing in the project's worktree is read or written, so a cloned repository cannot supply entries; moving the project starts an empty phonebook.
 
-| State | Event | Next |
+| Situation | Action | What happens |
 |---|---|---|
 | `data_dir`, `phonebooks`, the project folder, `bookmarks.json` or its lock file is a symlink or junction (dangling included), or not a folder / regular file respectively | read, keep, forget | `PhonebookError` before anything is followed, created or changed; removing that entry recovers |
 | absent | read | empty |
 | absent | keep, forget | folders created, then locked read-modify-write |
 
-| State | Event | Next |
+| Situation | Action | What happens |
 |---|---|---|
 | open: START | empty goal | error |
 | open: PHONEBOOK | chosen / none | OPEN / HISTORY |
@@ -129,7 +98,7 @@ The phonebook of a project is `data_dir()/phonebooks/<sha256 hex of normcase(git
 
 ### 5.2 Shared relay (probed on every call, never stored)
 
-| State | Event | Next |
+| Situation | Action | What happens |
 |---|---|---|
 | UP (the probe is answered with the right proof) | ensure | unchanged; the relay keeps the Chrome user data directory it was started with. When this call's directory (5.3) differs, history is read from this call's and tabs open in the relay's, without an error, until the relay is replaced: the `kitetab relay` process ends (or a reboot) and the next KiteRecall command starts it with that command's value; a KiteTab service is installed again with the new value |
 | DOWN, `kitetab` missing | ensure | `BrowserSetupError` |
@@ -152,7 +121,7 @@ Chrome user data directory: `KITETAB_CHROME_DIR` (`~` expanded, must be absolute
 
 One profile, in this order: `KITERECALL_CHROME_PROFILE`; `Local State` `profile.last_used`; the first of `profile.last_active_profiles`; `Default`; the first of `profile.info_cache`, then of `Profile *`. Each needs a `History` file and a plain folder name (1-128 characters, no `/ \ :` or NUL, not `.`, `..`, `System Profile`, `Guest Profile`).
 
-| State | Event | Next |
+| Situation | Action | What happens |
 |---|---|---|
 | search | invalid `KITETAB_CHROME_DIR` / `KITERECALL_CHROME_PROFILE`, or no user data directory | `HistoryError` naming the variable |
 | search | no `History` yet, or no http(s) row | `[]` -> `no_entry` |
@@ -173,7 +142,7 @@ Ranking: one row per scheme, host with non-default port and path (newest kept); 
 | run | `cli`, `mcp_stdio`, `runner`, `typesafe`, `phonebook`, `settings` | commands, `open` / `keep`, the `mcp` stdio relay, the judge, phonebook, settings |
 | chrome | `relay`, `tab`, `history` | shared relay start / proof / probe, tabs over CDP (`websockets`), history snapshot and ranking |
 | harness-skill | `harnesses/` | the managed skill: install, status, uninstall |
-| system | `paths`, `platforms/` | data and Chrome directories, OS differences, `copy_sqlite_file`, `launch_detached`, `find_program`, `command_line`, `run_bounded` (the answer command and `kitetab --version`: a timeout or interrupt kills its process tree; on macOS / Linux a descendant whose parent has already exited, or any grandchild when `ps` is unavailable, can remain; returns within the timeout + <=2 s `ps` + <=2 s drain) |
+| platform | `paths`, `platforms/` | data and Chrome directories, OS differences, `copy_sqlite_file`, `launch_detached`, `find_program`, `command_line`, `run_bounded` (the answer command and `kitetab --version`: a timeout or interrupt kills its process tree; on macOS / Linux a descendant whose parent has already exited, or any grandchild when `ps` is unavailable, can remain; returns within the timeout + <=2 s `ps` + <=2 s drain) |
 
 External prerequisites: Node.js 22+ and `npm install -g kitetab` (0.1.3 or newer; it pins `agent-browser` and `chrome-devtools-mcp`).
 
@@ -181,7 +150,7 @@ External prerequisites: Node.js 22+ and `npm install -g kitetab` (0.1.3 or newer
 
 Successor of `jev-bookmarks`. Kept for its users: `TYPESAFE_*`, the `typesafe_env` of its `settings.json` (read when KiteRecall has none), and two one-time cleanups removed two releases later. A phonebook inside a project (`<git-root>/kiterecall/` of 0.4.0, `jev-bookmark/`) is neither imported nor changed:
 
-| State | Event | Next |
+| Situation | Action | What happens |
 |---|---|---|
 | managed `jev-bookmarks` skill | `harness install` / `uninstall` | removed only when it carries our old marker |
 | `data_dir/relay/` (private relay of an earlier preview) | `install` / `uninstall` | best-effort shutdown of that relay, folder deleted |

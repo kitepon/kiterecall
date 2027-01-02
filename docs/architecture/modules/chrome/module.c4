@@ -1,0 +1,66 @@
+model {
+  chrome = module 'chrome' {
+    description 'Shared KiteTab relay/extension host probe, scope tabs over CDP, and read-only Chrome history snapshot and ranking.'
+    metadata { stateless 'Relay endpoint is probed on every call, CDP sessions live for one call, and history snapshots are deleted before returning' }
+
+    p_relay = port 'relay' { metadata { entry 'src/kiterecall/relay.py' } }
+    p_tab = port 'tab' { metadata { entry 'src/kiterecall/tab.py' } }
+    p_history = port 'history' { metadata { entry 'src/kiterecall/history.py' } }
+
+    relay = part 'relay' { metadata { source 'src/kiterecall/relay.py' } }
+    tab = part 'tab' { metadata { source 'src/kiterecall/tab.py' } }
+    history = part 'history' { metadata { source 'src/kiterecall/history.py' } }
+
+    endpoint_file = store 'KiteTab endpoint file'
+    history_db = store 'Chrome profile History'
+    history_tmp = store 'Temporary History copy'
+  }
+
+  chrome.relay -[calls]-> platform.p_paths
+  chrome.relay -[calls]-> platform.p_platforms
+  chrome.relay -[reads]-> chrome.endpoint_file { metadata { caller 'src/kiterecall/relay.py#_endpoint' } }
+  chrome.relay -[writes]-> chrome.endpoint_file { metadata { caller 'src/kiterecall/relay.py#ensure' } }
+  chrome.relay -[wire]-> system.p_programs 'kitetab relay / --version' {
+    metadata { caller 'src/kiterecall/relay.py#ensure' }
+  }
+  chrome.relay -[wire]-> system.p_internet 'WebSocket probe to KiteTab relay or extension host' {
+    metadata { caller 'src/kiterecall/relay.py#_connect' }
+  }
+
+  chrome.tab -[calls]-> chrome.relay
+  chrome.tab -[calls]-> platform.p_platforms
+  chrome.tab -[wire]-> system.p_internet 'CDP WebSocket via KiteTab relay or extension host' {
+    metadata { caller 'src/kiterecall/tab.py#_browser' }
+  }
+
+  chrome.history -[calls]-> platform.p_paths
+  chrome.history -[calls]-> platform.p_platforms
+  chrome.history -[reads]-> chrome.history_db { metadata { caller 'src/kiterecall/history.py#_copy' } }
+  chrome.history -[writes]-> chrome.history_tmp { metadata { caller 'src/kiterecall/history.py#_copy' } }
+  chrome.history -[reads]-> chrome.history_tmp { metadata { caller 'src/kiterecall/history.py#_snapshot' } }
+}
+
+views {
+  view chrome_function of chrome {
+    title 'chrome'
+    include *, * -> chrome, chrome -> *
+  }
+
+  dynamic view chrome_open_tab {
+    title 'Ensure relay and open a background tab'
+    run.runner -> chrome.p_relay 'ensure()'
+    chrome.relay -> chrome.endpoint_file 'read url, token, proofKey, version'
+    chrome.relay -> system.p_internet 'probe /_probe/close with HMAC proof'
+    run.runner -> chrome.p_tab 'open_page(url)'
+    chrome.tab -> chrome.relay 'open_socket(state, ab-<scope>)'
+    chrome.tab <- chrome.relay 'CDP session'
+  }
+
+  dynamic view chrome_history_search {
+    title 'Snapshot and rank Chrome history'
+    run.runner -> chrome.p_history 'search(goal)'
+    chrome.history -> chrome.history_db 'copy History, -wal, -journal'
+    chrome.history -> chrome.history_tmp 'SQLite query (top 50000)'
+    run.runner <- chrome.p_history 'ranked candidates (<= 80)'
+  }
+}

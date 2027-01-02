@@ -1,0 +1,114 @@
+model {
+  run = module 'run' {
+    description 'CLI commands, open/keep orchestration, MCP stdio relay, TypeSafe judge, phonebook and settings.'
+    metadata { stateless 'Each CLI invocation runs sequentially with no workflow state kept between calls; Chrome tabs and bookmarks.json hold data outside' }
+
+    p_cli = port 'cli' { metadata { entry 'src/kiterecall/cli.py#main' } }
+
+    cli = part 'cli' {
+      metadata { source ['src/kiterecall/__init__.py', 'src/kiterecall/cli.py'] }
+    }
+    runner = part 'runner' { metadata { source 'src/kiterecall/runner.py' } }
+    mcp_stdio = part 'mcp_stdio' { metadata { source 'src/kiterecall/mcp_stdio.py' } }
+    typesafe = part 'typesafe' { metadata { source 'src/kiterecall/typesafe.py' } }
+    phonebook = part 'phonebook' { metadata { source 'src/kiterecall/phonebook.py' } }
+    settings = part 'settings' { metadata { source 'src/kiterecall/settings.py' } }
+
+    phonebook_store = store 'bookmarks.json'
+    settings_store = store 'settings.json'
+  }
+
+  run.cli -[calls]-> run.runner
+  run.cli -[calls]-> run.mcp_stdio
+  run.cli -[calls]-> run.phonebook
+  run.cli -[calls]-> run.settings
+  run.cli -[calls]-> run.typesafe
+  run.cli -[calls]-> chrome.p_relay
+  run.cli -[calls]-> chrome.p_tab
+  run.cli -[calls]-> chrome.p_history
+  run.cli -[calls]-> harness-skill.p_skill
+  run.cli -[calls]-> platform.p_paths
+  run.cli -[calls]-> platform.p_platforms
+  run.cli -[wire]-> system.p_programs 'kitetab ab' {
+    metadata { caller 'src/kiterecall/cli.py#_operate' }
+  }
+
+  run.mcp_stdio -[wire]-> system.p_programs 'kitetab mcp' {
+    metadata { caller 'src/kiterecall/mcp_stdio.py#serve' }
+  }
+  run.mcp_stdio -[injected]-> chrome.p_relay {
+    metadata {
+      caller 'src/kiterecall/mcp_stdio.py#serve'
+      callee 'src/kiterecall/relay.py#running'
+    }
+  }
+  run.mcp_stdio -[injected]-> chrome.p_relay {
+    metadata {
+      caller 'src/kiterecall/mcp_stdio.py#serve'
+      callee 'src/kiterecall/relay.py#ensure'
+    }
+  }
+
+  run.runner -[calls]-> run.phonebook
+  run.runner -[calls]-> run.typesafe
+  run.runner -[calls]-> chrome.p_relay
+  run.runner -[calls]-> chrome.p_tab
+  run.runner -[calls]-> chrome.p_history
+
+  run.phonebook -[calls]-> platform.p_paths
+  run.phonebook -[calls]-> chrome.p_tab
+  run.phonebook -[reads]-> run.phonebook_store { metadata { caller 'src/kiterecall/phonebook.py#read' } }
+  run.phonebook -[writes]-> run.phonebook_store { metadata { caller 'src/kiterecall/phonebook.py#_write' } }
+
+  run.settings -[calls]-> platform.p_paths
+  run.settings -[calls]-> platform.p_platforms
+  run.settings -[reads]-> run.settings_store { metadata { caller 'src/kiterecall/settings.py#saved_env_path' } }
+  run.settings -[writes]-> run.settings_store { metadata { caller 'src/kiterecall/settings.py#save_env_path' } }
+
+  run.typesafe -[calls]-> platform.p_platforms
+  run.typesafe -[wire]-> system.p_internet 'TypeSafe API or TYPESAFE_ANSWER_COMMAND' {
+    metadata { caller 'src/kiterecall/typesafe.py#_evaluate' }
+  }
+}
+
+views {
+  view run_function of run {
+    title 'run'
+    include *, * -> run, run -> *
+  }
+
+  dynamic view run_open {
+    title 'open: pick entry from phonebook or history and open tab'
+    run.cli -> run.settings 'load_environment()'
+    run.cli -> run.runner 'open_entry(goal)'
+    run.runner -> run.phonebook 'read()'
+    run.phonebook -> run.phonebook_store 'bookmarks.json'
+    run.runner -> run.typesafe 'choose(goal, candidates)'
+    run.typesafe -> system.p_internet 'Jev choice'
+    run.runner -> chrome.p_history 'search(goal) if phonebook missed'
+    run.runner -> chrome.p_relay 'ensure()'
+    run.runner -> chrome.p_tab 'open_page(url)'
+    run.cli <- run.runner 'opened or no_entry'
+  }
+
+  dynamic view run_keep {
+    title 'keep: read tab, judge usefulness and save'
+    run.cli -> run.runner 'keep(goal, url)'
+    run.runner -> chrome.p_relay 'ensure()'
+    run.runner -> chrome.p_tab 'find_page(url)'
+    run.runner -> run.typesafe 'usefulness(goal, page)'
+    run.typesafe -> system.p_internet 'Jev noul (masked text <= 1800)'
+    run.runner -> run.phonebook 'remember(goal, url, title) if p >= 0.75'
+    run.phonebook -> run.phonebook_store 'write_atomic bookmarks.json'
+    run.cli <- run.runner 'kept'
+  }
+
+  dynamic view run_mcp {
+    title 'mcp: relay stdio to kitetab mcp'
+    run.cli -> run.settings 'require_installed()'
+    run.cli -> chrome.p_relay 'ensure()'
+    run.cli -> run.mcp_stdio 'serve(command, env, ready, prepare)'
+    run.mcp_stdio -> system.p_programs 'kitetab mcp --scope <scope>'
+    run.mcp_stdio -> chrome.p_relay 'ensure() before tools/call if down'
+  }
+}

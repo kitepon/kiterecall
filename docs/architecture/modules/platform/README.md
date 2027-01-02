@@ -1,11 +1,6 @@
-# system
+# platform
 
-```mermaid
-graph LR
-  P["paths"] --> OS["platforms"]
-  OS --> L["linux, macos, posix"]
-  OS --> W["windows"]
-```
+See [module.c4](module.c4) for ports, parts, stores, connections, and flows.
 
 ## Contract
 
